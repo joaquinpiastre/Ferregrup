@@ -8,6 +8,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 // Atrasada = cuota que venció en una semana anterior a la actual y todavía no está cobrada
 // completa. Una cuota que vence esta semana no cuenta hasta que la semana termine.
+// Repartidores y vendedores ven las de sus clientes asignados; el admin, todas.
 overdueRouter.get('/overdue', requireAuth, async (req, res) => {
   const courierId = req.user!.role !== 'admin' ? req.user!.sub : undefined;
   res.json(await cachedCollections(`overdue:${courierId ?? '*'}`, () => computeOverdue(courierId)));

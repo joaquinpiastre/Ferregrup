@@ -119,8 +119,9 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
 
   // Cuentas del vendedor elegido: sobre estas se calculan los totales de arriba.
   const scoped = useMemo(() => {
-    const sellerId = sellerFilter === 'mios' ? mineId : sellerFilter === 'todos' ? undefined : sellerFilter;
-    return sellerId ? accounts.filter((a) => a.sellerId === sellerId) : accounts;
+    if (mineId || sellerFilter === 'todos' || sellerFilter === 'mios') return accounts;
+    if (sellerFilter === 'sin') return accounts.filter((a) => !a.sellerId);
+    return accounts.filter((a) => a.sellerId === sellerFilter);
   }, [accounts, sellerFilter, mineId]);
 
   const filtered = useMemo(() => {
@@ -173,13 +174,15 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
       <div style={{ display: 'flex', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: '1 1 220px' }}>
           <Search size={14} color="#666" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
-          <input className="input-field" style={{ paddingLeft: 32 }} placeholder="Buscar por cliente, dirección o vendedor..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="input-field" style={{ paddingLeft: 32 }} placeholder={mineId ? 'Buscar por cliente o dirección...' : 'Buscar por cliente, dirección o a quién está asignado...'} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <select className="input-field" style={{ width: 'auto', flex: '0 1 220px' }} value={sellerFilter} onChange={(e) => setSellerFilter(e.target.value)} aria-label="Vendedor">
-          {mineId && <option value="mios">Mis clientes</option>}
-          <option value="todos">Todos los vendedores ({accounts.length})</option>
-          {sellers.filter((s) => s.id !== mineId).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.count})</option>)}
-        </select>
+        {!mineId && (
+          <select className="input-field" style={{ width: 'auto', flex: '0 1 220px' }} value={sellerFilter} onChange={(e) => setSellerFilter(e.target.value)} aria-label="Asignado a">
+            <option value="todos">Todos ({accounts.length})</option>
+            {sellers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.count})</option>)}
+            {accounts.some((a) => !a.sellerId) && <option value="sin">Sin asignar ({accounts.filter((a) => !a.sellerId).length})</option>}
+          </select>
+        )}
         <select className="input-field" style={{ width: 'auto', flex: '0 1 200px' }} value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)} aria-label="Orden">
           <option value="deuda">Mayor deuda primero</option>
           <option value="vencimiento">Próximo vencimiento</option>
@@ -216,7 +219,7 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
                   <div style={{ minWidth: 0 }}>
                     <div style={{ color: '#888', fontSize: 12 }}>{a.address}</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, marginTop: 3, color: a.seller ? '#FE4806' : '#555' }}>
-                      <UserRound size={12} /> {a.seller ? `Vendedor: ${a.seller}` : 'Sin vendedor asignado'}
+                      <UserRound size={12} /> {a.seller ? `Asignado a: ${a.seller}` : 'Sin asignar'}
                     </div>
                     {due && <div style={{ fontSize: 12, marginTop: 3, color: due.color, fontWeight: 600 }}>{due.text}</div>}
                   </div>
@@ -241,7 +244,7 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
                 <div style={{ color: '#fff', fontWeight: 700, fontSize: 17 }}>{selected.name}</div>
                 <div style={{ color: '#888', fontSize: 12 }}>{selected.address}</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, marginTop: 4, color: selected.seller ? '#FE4806' : '#555' }}>
-                  <UserRound size={12} /> {selected.seller ? `Vendedor: ${selected.seller}` : 'Sin vendedor asignado'}
+                  <UserRound size={12} /> {selected.seller ? `Asignado a: ${selected.seller}` : 'Sin asignar'}
                 </div>
               </div>
               <button className="btn-secondary" style={{ padding: '4px 8px' }} onClick={closeAccount}><X size={14} /></button>

@@ -181,7 +181,7 @@ async function getProduct(code: string) {
 
 async function getClient(id: string) {
   const { rows } = await pool.query(
-    `select c.id, c.name, c.address, c.phone, c.notes, c.type, c.active,
+    `select c.id, c.name, c.address, c.phone, c.notes, c.type, c.active, c.seller_id,
        coalesce((select sum(amount) from sales where client_id = c.id), 0)
          - coalesce((select sum(amount) from payments where client_id = c.id), 0) as balance
      from clients c where c.id = $1`,
@@ -197,13 +197,16 @@ async function getClient(id: string) {
     notes: (r.notes as string | null) ?? null,
     type: r.type as 'cliente' | 'taller',
     active: r.active as boolean,
+    sellerId: (r.seller_id as string | null) ?? null,
     balance: Number(r.balance),
   };
 }
 
-async function requireActiveClient(id: string) {
+/** Cliente activo y, para repartidores y vendedores, asignado a quien pregunta. */
+async function requireActiveClient(id: string, ctx: ToolContext) {
   const c = await getClient(id);
-  if (!c || !c.active) throw new ToolError(`No existe un cliente activo con id "${id}". Buscalo primero con buscar_clientes.`);
+  if (!c || !c.active || (ctx.user.role !== 'admin' && c.sellerId !== ctx.user.sub))
+    throw new ToolError(`No existe un cliente activo con id "${id}" entre tus clientes. Buscalo primero con buscar_clientes.`);
   return c;
 }
 
@@ -280,16 +283,20 @@ const buscarClientes = defineTool({
   kind: 'read',
   roles: BOTH,
   description:
-    'Busca clientes activos por nombre, dirección o teléfono y devuelve su id, datos de contacto y saldo de cuenta corriente (ventas - cobros; positivo = nos debe). Usala para obtener el id antes de consultar o modificar un cliente.',
+    'Busca clientes activos por nombre, dirección o teléfono y devuelve su id, datos de contacto, a quién está asignado y saldo de cuenta corriente (ventas - cobros; positivo = nos debe). A un repartidor o vendedor solo le muestra sus clientes asignados. Usala para obtener el id antes de consultar o modificar un cliente.',
   schema: z.object({
     texto: z.string().optional().describe('Palabras a buscar en nombre, dirección o teléfono. Vacío = todos.'),
     tipo: z.enum(['cliente', 'taller']).optional(),
     soloConDeuda: z.boolean().optional().describe('Solo clientes con saldo pendiente mayor a cero.'),
     limite: z.number().int().min(1).max(100).optional().describe('Máximo de filas (por defecto 30).'),
   }),
-  run: async (input) => {
+  run: async (input, ctx) => {
     const params: unknown[] = [];
     const where = ['c.active = true', ...wordConditions(input.texto, params, ['c.name', 'c.address', "coalesce(c.phone, '')"])];
+    if (ctx.user.role !== 'admin') {
+      params.push(ctx.user.sub);
+      where.push(`c.seller_id = $${params.length}`);
+    }
     if (input.tipo) {
       params.push(input.tipo);
       where.push(`c.type = $${params.length}`);
@@ -299,8 +306,8 @@ const buscarClientes = defineTool({
     if (input.soloConDeuda) where.push(`${balanceExpr} > 0.005`);
     params.push(input.limite ?? 30);
     const { rows } = await pool.query(
-      `select c.id, c.name, c.address, c.phone, c.type, c.notes, ${balanceExpr} as balance, count(*) over () as total
-       from clients c where ${where.join(' and ')}
+      `select c.id, c.name, c.address, c.phone, c.type, c.notes, st.name as seller, ${balanceExpr} as balance, count(*) over () as total
+       from clients c left join staff st on st.id = c.seller_id where ${where.join(' and ')}
        order by ${input.soloConDeuda ? 'balance desc' : 'c.name'} limit $${params.length}`,
       params
     );
@@ -316,6 +323,7 @@ const buscarClientes = defineTool({
           telefono: r.phone,
           tipo: r.type,
           notas: r.notes,
+          asignadoA: r.seller ?? null,
           saldo: round2(Number(r.balance)),
         })),
       },
@@ -333,7 +341,7 @@ const verCuentaCliente = defineTool({
     'Detalle de la cuenta corriente de un cliente: saldo, últimas ventas (con productos y cuotas), últimos cobros y cuotas pendientes con su id (necesario para registrar un cobro aplicado a una cuota).',
   schema: z.object({ clienteId: z.string().min(1).describe('Id del cliente (obtenelo con buscar_clientes).') }),
   run: async (input, ctx) => {
-    const client = await requireActiveClient(input.clienteId);
+    const client = await requireActiveClient(input.clienteId, ctx);
     type Statement = {
       sales: {
         id: string;
@@ -536,7 +544,7 @@ const verAtrasados = defineTool({
   kind: 'read',
   roles: BOTH,
   description:
-    'Clientes con cuotas vencidas en semanas anteriores y todavía sin cobrar (cuántas, cuánto falta y hace cuántas semanas). A un repartidor solo le muestra las de sus ventas.',
+    'Clientes con cuotas vencidas en semanas anteriores y todavía sin cobrar (cuántas, cuánto falta y hace cuántas semanas). A un repartidor o vendedor solo le muestra las de sus clientes asignados.',
   schema: z.object({
     clienteId: z.string().optional().describe('Para ver solo un cliente.'),
     limite: z.number().int().min(1).max(100).optional().describe('Máximo de clientes (por defecto 30, ordenados por atraso).'),
@@ -1147,17 +1155,23 @@ const guardarCliente = defineTool({
     telefono: z.string().trim().optional(),
     notas: z.string().trim().optional(),
     tipo: z.enum(['cliente', 'taller']).optional(),
+    asignadoA: z.string().optional().describe('Solo administradores: id del repartidor o vendedor al que se asigna el cliente (ver ver_equipo). Repartidores y vendedores crean clientes siempre a su nombre.'),
   }),
-  preview: async (input) => {
+  preview: async (input, ctx) => {
+    const seller = ctx.user.role === 'admin' && input.asignadoA ? await getStaff(input.asignadoA) : null;
+    if (input.asignadoA && ctx.user.role === 'admin' && (!seller || !seller.active || (seller.role !== 'repartidor' && seller.role !== 'vendedor')))
+      return { ok: false, error: `No hay un repartidor o vendedor activo con id ${input.asignadoA}.` };
     if (input.clienteId) {
       const c = await getClient(input.clienteId);
-      if (!c || !c.active) return { ok: false, error: `No existe un cliente activo con id ${input.clienteId}.` };
+      if (!c || !c.active || (ctx.user.role !== 'admin' && c.sellerId !== ctx.user.sub))
+        return { ok: false, error: `No existe un cliente activo con id ${input.clienteId} entre tus clientes.` };
       const lines = [
         diff('Nombre', c.name, input.nombre),
         diff('Dirección', c.address, input.direccion),
         diff('Teléfono', c.phone, input.telefono),
         diff('Notas', c.notes, input.notas),
         diff('Tipo', c.type, input.tipo),
+        seller && seller.id !== c.sellerId ? `Asignado a: ${seller.name}` : null,
       ].filter((l): l is string => !!l);
       if (lines.length === 0) return { ok: false, error: 'El cliente ya tiene esos datos; no hay nada para cambiar.' };
       return { ok: true, title: `Modificar cliente ${c.name}`, details: lines };
@@ -1172,19 +1186,21 @@ const guardarCliente = defineTool({
         ...(input.telefono ? [`Teléfono: ${input.telefono}`] : []),
         `Tipo: ${input.tipo ?? 'cliente'}`,
         ...(input.notas ? [`Notas: ${input.notas}`] : []),
+        ctx.user.role === 'admin' ? `Asignado a: ${seller?.name ?? 'nadie (sin asignar)'}` : `Asignado a: ${ctx.user.name}`,
       ],
       warning: dup[0] ? `Ya existe un cliente con ese nombre (${dup[0].address}).` : undefined,
     };
   },
   run: async (input, ctx) => {
     if (input.clienteId) {
-      await requireActiveClient(input.clienteId);
+      await requireActiveClient(input.clienteId, ctx);
       await ctx.api.patch(`/clients/${encodeURIComponent(input.clienteId)}`, {
         name: input.nombre,
         address: input.direccion,
         phone: input.telefono,
         notes: input.notas,
         type: input.tipo,
+        ...(ctx.user.role === 'admin' && input.asignadoA ? { sellerId: input.asignadoA } : {}),
       });
       return { data: { ok: true, clienteId: input.clienteId }, summary: 'Cliente actualizado' };
     }
@@ -1197,6 +1213,7 @@ const guardarCliente = defineTool({
       phone: input.telefono || undefined,
       notes: input.notas || undefined,
       type: input.tipo ?? 'cliente',
+      ...(ctx.user.role === 'admin' && input.asignadoA ? { sellerId: input.asignadoA } : {}),
     });
     return { data: { ok: true, clienteId: id }, summary: `Cliente ${input.nombre} creado` };
   },
@@ -1562,7 +1579,7 @@ const saleSchema = z.object({
 });
 
 async function resolveSale(input: z.infer<typeof saleSchema>, ctx: ToolContext) {
-  const client = await requireActiveClient(input.clienteId);
+  const client = await requireActiveClient(input.clienteId, ctx);
   let courier: { id: string; name: string };
   if (isRepartidor(ctx)) courier = { id: ctx.user.sub, name: ctx.user.name };
   else {
@@ -1644,7 +1661,7 @@ const paymentSchema = z.object({
 });
 
 async function resolvePayment(input: z.infer<typeof paymentSchema>, ctx: ToolContext) {
-  const client = await requireActiveClient(input.clienteId);
+  const client = await requireActiveClient(input.clienteId, ctx);
   let courier: { id: string; name: string } = { id: ctx.user.sub, name: ctx.user.name };
   if (!isRepartidor(ctx) && input.repartidorId) courier = await requireActiveStaff(input.repartidorId);
   let installment: { number: number; total: number; remaining: number } | null = null;

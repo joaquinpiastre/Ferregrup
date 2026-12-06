@@ -108,9 +108,13 @@ export interface OpenInstallmentRow extends Omit<InstallmentRow, 'payments'> {
 }
 
 /** Cuotas que vencieron antes de `dueBefore` y todavía no están cobradas del todo. */
-export async function loadOverdueInstallments(dueBefore: string, courierId?: string): Promise<OpenInstallmentRow[]> {
+/**
+ * Cuotas vencidas antes de `dueBefore` y sin cobrar del todo. Con `sellerId`, solo las de los clientes
+ * asignados a esa persona (más las ventas sin cliente del directorio que cargó ella).
+ */
+export async function loadOverdueInstallments(dueBefore: string, sellerId?: string): Promise<OpenInstallmentRow[]> {
   const params: unknown[] = [dueBefore];
-  if (courierId) params.push(courierId);
+  if (sellerId) params.push(sellerId);
   const { rows } = await pool.query(
     `select ${INSTALLMENT_COLUMNS}, coalesce(p.paid, 0) as paid
      from sale_installments si
@@ -120,7 +124,12 @@ export async function loadOverdueInstallments(dueBefore: string, courierId?: str
      ) p on p.installment_id = si.id
      where si.due_date is not null and si.due_date < $1::date
        and si.amount - coalesce(p.paid, 0) > 0.005
-       ${courierId ? 'and s.courier_id = $2' : ''}`,
+       ${
+         sellerId
+           ? `and ((s.client_id is not null and exists (select 1 from clients c where c.id = s.client_id and c.seller_id = $2))
+                or (s.client_id is null and s.courier_id = $2))`
+           : ''
+       }`,
     params
   );
   return rows.map((r) => ({ ...r, number: Number(r.number), total: Number(r.total), amount: Number(r.amount), paid: Number(r.paid) }));

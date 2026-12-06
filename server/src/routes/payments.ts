@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
 import { collectionsChanged } from '../collections.js';
+import { canUseClient } from './clients.js';
 
 export const paymentsRouter = Router();
 
@@ -57,6 +58,12 @@ paymentsRouter.post('/payments', requireAuth, async (req, res) => {
     p.courierName = rows[0].name;
   }
 
+  // Repartidores y vendedores solo le cobran a sus clientes.
+  if (p.clientId && !(await canUseClient(req.user!, p.clientId))) {
+    res.status(403).json({ error: 'Ese cliente no está asignado a vos. Si lo atendés, pedile al administrador que te lo asigne.' });
+    return;
+  }
+
   if (p.installmentId) {
     const { rows } = await pool.query(
       `select s.client_id as "clientId" from sale_installments si
@@ -69,6 +76,10 @@ paymentsRouter.post('/payments', requireAuth, async (req, res) => {
     }
     if (p.clientId && rows[0].clientId && rows[0].clientId !== p.clientId) {
       res.status(400).json({ error: 'La cuota no corresponde a ese cliente.' });
+      return;
+    }
+    if (!p.clientId && rows[0].clientId && !(await canUseClient(req.user!, rows[0].clientId))) {
+      res.status(403).json({ error: 'Esa cuota es de un cliente que no está asignado a vos.' });
       return;
     }
   }

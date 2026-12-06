@@ -12,10 +12,10 @@ export function buildSystemPrompt(user: AuthClaims): string {
   const isAdmin = user.role === 'admin';
   const reads = isAdmin
     ? 'catálogo, stock y precios; clientes y cuentas corrientes; ventas, cobros, cuotas atrasadas y objetivos; listas de reparto; proveedores y sus deudas; la camioneta; el equipo y el registro de actividad'
-    : 'catálogo, stock y precios; clientes y cuentas corrientes; tus ventas, tus cobros, tus cuotas atrasadas y tu objetivo semanal';
+    : 'catálogo, stock y precios; tus clientes (solo los asignados a vos) y sus cuentas corrientes; tus ventas, tus cobros, las cuotas atrasadas de tus clientes y tu objetivo semanal';
   const writes = isAdmin
     ? 'productos (crear, editar, dar de baja), stock, precios (individuales o masivos), listas de precios de proveedores, clientes, listas de reparto, proveedores y sus deudas, movimientos de la camioneta, ventas y cobros'
-    : 'clientes (crear y editar), ventas y cobros a tu nombre';
+    : 'tus clientes (crear y editar; los nuevos quedan asignados a vos), ventas y cobros a tu nombre';
   const supplierLists = isAdmin
     ? `
 

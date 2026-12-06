@@ -180,12 +180,17 @@ export async function fetchClients(token: string): Promise<FieldClient[]> {
   return data.clients;
 }
 
-export async function createClient(token: string, client: Omit<FieldClient, 'active'>): Promise<void> {
+export async function createClient(token: string, client: Omit<FieldClient, 'active' | 'sellerName'>): Promise<void> {
   await request('/clients', { method: 'POST', body: JSON.stringify(client) }, token);
 }
 
-export async function updateClient(token: string, id: string, patch: Partial<Omit<FieldClient, 'id' | 'active'>>): Promise<void> {
+export async function updateClient(token: string, id: string, patch: Partial<Omit<FieldClient, 'id' | 'active' | 'sellerName'>>): Promise<void> {
   await request(`/clients/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }, token);
+}
+
+/** Solo admin: asigna varios clientes a un repartidor/vendedor (null = sin asignar). */
+export async function assignClients(token: string, clientIds: string[], sellerId: string | null): Promise<{ updated: number }> {
+  return request('/clients/assign', { method: 'POST', body: JSON.stringify({ clientIds, sellerId }) }, token);
 }
 
 export async function deleteClient(token: string, id: string): Promise<void> {

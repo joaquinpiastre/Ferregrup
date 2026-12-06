@@ -58,6 +58,9 @@ export interface FieldClient {
   notes?: string;
   type: FieldClientType;
   active: boolean;
+  /** Repartidor o vendedor que tiene asignado el cliente (null = sin asignar, solo lo ve el admin). */
+  sellerId?: string | null;
+  sellerName?: string | null;
 }
 
 // ─── Catálogo de reparto ────────────────────────────────────────────────────
@@ -253,7 +256,7 @@ export interface ClientAccount {
   charged: number;
   paid: number;
   balance: number;
-  /** Vendedor que lo atiende: el de su venta más reciente. */
+  /** Repartidor o vendedor que tiene asignado el cliente. */
   seller?: string | null;
   sellerId?: string | null;
   /** Vencimiento (AAAA-MM-DD) de la cuota sin cobrar más próxima, y cuánto vence ese día. */

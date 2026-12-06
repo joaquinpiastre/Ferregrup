@@ -6,6 +6,7 @@ import { logActivity } from '../activityLog.js';
 import { addDays, addMonths, collectionsChanged } from '../collections.js';
 import { saleItemsJsonAgg as itemsJsonAgg, installmentsJsonAgg } from '../db/sqlFragments.js';
 import { loadPromos } from './promos.js';
+import { canUseClient } from './clients.js';
 
 export const salesRouter = Router();
 
@@ -86,6 +87,11 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
     return;
   }
   const s = parsed.data;
+  // Repartidores y vendedores solo le venden a sus clientes.
+  if (s.clientId && !(await canUseClient(req.user!, s.clientId))) {
+    res.status(403).json({ error: 'Ese cliente no está asignado a vos. Si lo atendés, pedile al administrador que te lo asigne.' });
+    return;
+  }
   // Repartidores y vendedores solo cargan ventas a su propio nombre, sin importar lo que mande el body.
   const courierId = req.user!.role !== 'admin' ? req.user!.sub : s.courierId;
   const courierName = req.user!.role !== 'admin' ? req.user!.name : s.courierName;
@@ -153,6 +159,14 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
       for (const c of item.components ?? []) {
         await client.query(`update catalog_products set stock = stock - $2 where code = $1`, [c.code, c.quantity * item.quantity]);
       }
+    }
+    // Un cliente sin asignar queda asignado a quien le hizo la primera venta (si es repartidor o vendedor).
+    if (s.clientId) {
+      await client.query(
+        `update clients set seller_id = $2 where id = $1 and seller_id is null
+           and exists (select 1 from staff where id = $2 and role in ('repartidor', 'vendedor'))`,
+        [s.clientId, courierId]
+      );
     }
     if (installments) {
       for (const inst of installments) {

@@ -224,9 +224,9 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
               {suggestions.length > 0 && (
                 <div className="card" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, padding: 6, marginTop: 4 }}>
                   {suggestions.map((c) => (
-                    <div key={c.id} onClick={() => { setSelectedClient(c); setClientQuery(''); }} style={{ padding: '8px 10px', borderRadius: 6, cursor: 'pointer' }}>
+                    <div key={c.id} onClick={() => { setSelectedClient(c); setClientQuery(''); if (!courier && !courierId && c.sellerId) setCourierId(c.sellerId); }} style={{ padding: '8px 10px', borderRadius: 6, cursor: 'pointer' }}>
                       <div style={{ color: '#fff', fontSize: 13 }}>{c.name}</div>
-                      <div style={{ color: '#666', fontSize: 12 }}>{c.address}</div>
+                      <div style={{ color: '#666', fontSize: 12 }}>{c.address}{!courier && c.sellerName ? ` · ${c.sellerName}` : ''}</div>
                     </div>
                   ))}
                 </div>

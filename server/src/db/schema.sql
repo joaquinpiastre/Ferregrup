@@ -549,3 +549,9 @@ create table if not exists promo_settings (
   updated_at_ms bigint
 );
 insert into promo_settings (id) values (1) on conflict (id) do nothing;
+
+-- ─── Cliente asignado a un vendedor/repartidor ─────────────────────────────────
+-- Cada vendedor y repartidor ve solo sus clientes (y sus cuentas corrientes y atrasados);
+-- el admin ve todos y los asigna. Sin asignar (null) = solo lo ve el admin.
+alter table clients add column if not exists seller_id text references staff(id);
+create index if not exists idx_clients_seller on clients (seller_id);
