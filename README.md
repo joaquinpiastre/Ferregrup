@@ -72,6 +72,14 @@ Cada usuario (admin y repartidor) tiene su **Asistente IA** en el menú: un chat
 - **Configuración**: la API key va en la variable de entorno `ANTHROPIC_API_KEY` del servicio `ferregrup-api` en Railway (nunca llega al navegador). Sin ella el resto del sistema funciona igual y el asistente avisa que falta configurarlo. El botón "Probar conexión" verifica la clave y qué modelos tiene disponibles la cuenta.
 - **Costos**: se registra el costo de cada llamada en `ai_usage` (aunque se borre el chat) y el asistente se corta al llegar al límite. El historial se guarda tal cual se manda a la API (columna `json`, no `jsonb`, para no reordenar claves) y solo se le agregan mensajes: así el caché de prompts abarata las conversaciones largas.
 
+### Promos
+
+Combos de productos del catálogo con un precio especial (`server/src/routes/promos.ts`, pantalla `src/reparto/shared/PromosPanel.tsx`, en el menú de los tres roles).
+
+- **Quién las arma**: el admin, para todos los vendedores y repartidores o para una persona en particular; vendedores y repartidores arman las suyas, que ven solo ellos (y el admin). En las propias tienen un descuento máximo sobre el precio de los productos sueltos, que fija el admin desde la misma pantalla. Cada uno edita, pausa o borra solo las que armó (el admin, todas).
+- **Cómo se venden**: en **Ventas → Agregar una promo**. El servidor toma el precio y los productos de la promo (no los que mande el navegador), controla que esté activa, vigente y disponible para quien vende, y descuenta del stock cada producto por la cantidad de promos vendidas. El renglón de la venta guarda qué llevaba la promo (`sale_items.components`), así que si después se edita o se borra la promo, la venta no cambia y anularla devuelve exactamente lo que se descontó.
+- **Qué muestra**: precio de los productos sueltos a precio de hoy, descuento, para cuántas promos alcanza el stock y cuántas se vendieron; el admin ve además el costo con IVA y la ganancia. Si los precios del catálogo bajan y la promo queda más cara que los productos sueltos, avisa.
+
 ### Tienda online
 
 El sitio público (`https://distribuidoraelmana.com.ar`) es una tienda online y el sistema de gestión pasó a `/panel`. Quien ya tiene la sesión del panel abierta y abre la raíz va directo al panel (los repartidores siguen entrando como siempre); el resto ve la tienda. El código de la tienda está en `src/tienda/` (sin dependencias nuevas: navegación con la History API y carrito guardado en el navegador) y su backend en `server/src/routes/store.ts`. La tienda y el panel se descargan por separado (`React.lazy`), así quien compra no baja el código del panel.

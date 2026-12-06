@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { arToday } from '../shared/dateFormat';
-import { Home as HomeIcon, MapPin, Send, UserCheck, Package, Wallet, Banknote, ShoppingCart, AlertTriangle, Sparkles } from 'lucide-react';
+import { Home as HomeIcon, MapPin, Send, UserCheck, Package, Wallet, Banknote, ShoppingCart, AlertTriangle, Sparkles, Tag } from 'lucide-react';
 import AppSidebar from '../../components/AppSidebar';
 import type { SidebarSection } from '../../components/AppSidebar';
 import { endShift, fetchActiveShift, fetchRouteStops, fetchStreetOrders, postGpsUpdate, startShift, subscribeRouteStops, subscribeStreetOrders } from '../api';
@@ -13,6 +13,7 @@ import CobrosForm from './CobrosForm';
 import AtrasadosPanel from '../admin/AtrasadosPanel';
 import CuentasPanel from '../admin/CuentasPanel';
 import VentasPanel from '../admin/VentasPanel';
+import PromosPanel from '../shared/PromosPanel';
 import AsistentePanel from '../shared/AsistentePanel';
 import type { RouteStop, Session, Shift, StreetOrder } from '../types';
 
@@ -21,7 +22,7 @@ interface Props {
   onLogout: () => void;
 }
 
-type Section = 'home' | 'asistente' | 'ruta' | 'pedido' | 'ventas' | 'clientes' | 'catalogo' | 'cuentas' | 'cobros' | 'atrasados';
+type Section = 'home' | 'asistente' | 'ruta' | 'pedido' | 'ventas' | 'promos' | 'clientes' | 'catalogo' | 'cuentas' | 'cobros' | 'atrasados';
 
 const TITLES: Record<Section, string> = {
   home: 'Inicio',
@@ -29,6 +30,7 @@ const TITLES: Record<Section, string> = {
   ruta: 'Mi ruta',
   pedido: 'Pedido en calle',
   ventas: 'Ventas',
+  promos: 'Promos',
   clientes: 'Clientes',
   catalogo: 'Catálogo',
   cuentas: 'Cuentas corrientes',
@@ -54,6 +56,7 @@ const sections: SidebarSection[] = [
     label: 'Ventas y cobros',
     links: [
       { id: 'ventas', label: 'Ventas', icon: ShoppingCart },
+      { id: 'promos', label: 'Promos', icon: Tag },
       { id: 'cobros', label: 'Cobros', icon: Wallet },
       { id: 'cuentas', label: 'Cuentas corrientes', icon: Banknote },
       { id: 'atrasados', label: 'Atrasados', icon: AlertTriangle },
@@ -142,6 +145,7 @@ export default function RepartidorShell({ session, onLogout }: Props) {
           {section === 'home' && <Home token={session.token} courierName={session.staff.name} shift={shift} stops={stops} onStart={handleStart} onEnd={handleEnd} />}
           {section === 'ruta' && <RutaDelDia session={session} stops={stops} onChanged={refreshStops} />}
           {section === 'pedido' && <PedidoCalle session={session} orders={orders} onOrderCreated={(o) => setOrders((prev) => [o, ...prev])} onOrderChanged={refreshOrders} />}
+          {section === 'promos' && <PromosPanel token={session.token} isAdmin={false} />}
           {section === 'ventas' && <VentasPanel token={session.token} courier={{ id: session.staff.id, name: session.staff.name }} canDelete={false} />}
           {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} mineId={session.staff.id} />}
           {section === 'catalogo' && <CatalogoPanel token={session.token} canEdit={false} />}

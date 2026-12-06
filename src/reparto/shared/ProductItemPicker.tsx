@@ -133,6 +133,11 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
                   <span style={{ flex: 1, fontSize: 13, color: '#fff', minWidth: 0 }}>
                     {it.quantity} × {it.description}
                     {lowStock && <span className="badge badge-red" style={{ marginLeft: 8 }}>Sin stock suficiente</span>}
+                    {it.components && it.components.length > 0 && (
+                      <span style={{ display: 'block', fontSize: 12, color: '#888' }}>
+                        Incluye: {it.components.map((c) => `${c.quantity * it.quantity} × ${c.description}`).join(' + ')}
+                      </span>
+                    )}
                   </span>
                   <span style={{ color: '#FE4806', fontWeight: 600, fontSize: 13, flexShrink: 0 }}>{fmt(it.subtotal)}</span>
                   <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', padding: 2, flexShrink: 0 }} onClick={() => removeItem(i)}>

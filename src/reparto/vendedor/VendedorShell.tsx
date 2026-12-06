@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Banknote, Boxes, FileText, Home as HomeIcon, Package, ShoppingCart, Sparkles, UserCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, Banknote, Boxes, FileText, Home as HomeIcon, Package, ShoppingCart, Sparkles, Tag, UserCheck, Wallet } from 'lucide-react';
 import AppSidebar from '../../components/AppSidebar';
 import type { SidebarSection } from '../../components/AppSidebar';
 import { subscribeGoals } from '../api';
@@ -13,6 +13,7 @@ import CotizacionesPanel from '../admin/CotizacionesPanel';
 import CuentasPanel from '../admin/CuentasPanel';
 import AtrasadosPanel from '../admin/AtrasadosPanel';
 import CobrosForm from '../repartidor/CobrosForm';
+import PromosPanel from '../shared/PromosPanel';
 import type { CourierWeeklyGoals, Session } from '../types';
 
 interface Props {
@@ -21,12 +22,13 @@ interface Props {
 }
 
 // El vendedor vende y cobra, pero no reparte: no tiene ruta, turno (ni GPS) ni pedido en calle.
-type Section = 'home' | 'asistente' | 'ventas' | 'cotizaciones' | 'clientes' | 'catalogo' | 'stock' | 'cuentas' | 'cobros' | 'atrasados';
+type Section = 'home' | 'asistente' | 'ventas' | 'promos' | 'cotizaciones' | 'clientes' | 'catalogo' | 'stock' | 'cuentas' | 'cobros' | 'atrasados';
 
 const TITLES: Record<Section, string> = {
   home: 'Inicio',
   asistente: 'Asistente IA',
   ventas: 'Ventas',
+  promos: 'Promos',
   cotizaciones: 'Cotizaciones',
   clientes: 'Clientes',
   catalogo: 'Catálogo',
@@ -47,6 +49,7 @@ const sections: SidebarSection[] = [
     label: 'Ventas',
     links: [
       { id: 'ventas', label: 'Ventas', icon: ShoppingCart },
+      { id: 'promos', label: 'Promos', icon: Tag },
       { id: 'cotizaciones', label: 'Cotizaciones', icon: FileText },
       { id: 'cobros', label: 'Cobros', icon: Wallet },
       { id: 'cuentas', label: 'Cuentas corrientes', icon: Banknote },
@@ -71,6 +74,7 @@ function Inicio({ session, onNavigate }: { session: Session; onNavigate: (s: Sec
   const shortcuts: { id: Section; label: string; icon: typeof ShoppingCart }[] = [
     { id: 'ventas', label: 'Cargar una venta', icon: ShoppingCart },
     { id: 'cobros', label: 'Registrar un cobro', icon: Wallet },
+    { id: 'promos', label: 'Ver y armar promos', icon: Tag },
     { id: 'cotizaciones', label: 'Armar una cotización', icon: FileText },
     { id: 'stock', label: 'Ver stock y precios', icon: Boxes },
   ];
@@ -114,6 +118,7 @@ export default function VendedorShell({ session, onLogout }: Props) {
           {section === 'home' && <Inicio session={session} onNavigate={setSection} />}
           {section === 'asistente' && <AsistentePanel session={session} />}
           {section === 'ventas' && <VentasPanel token={session.token} courier={{ id: session.staff.id, name: session.staff.name }} canDelete={false} />}
+          {section === 'promos' && <PromosPanel token={session.token} isAdmin={false} />}
           {section === 'cotizaciones' && <CotizacionesPanel token={session.token} />}
           {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} mineId={session.staff.id} />}
           {section === 'catalogo' && <CatalogoPanel token={session.token} canEdit={false} />}

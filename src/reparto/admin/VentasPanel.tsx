@@ -1,11 +1,11 @@
 import { arToday } from '../shared/dateFormat';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, ShoppingCart, Trash2, Printer, Download, ChevronDown, ChevronUp } from 'lucide-react';
-import { createSale, deleteSale, fetchCatalog, fetchStaffList, subscribeClients, subscribeSales } from '../api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, ShoppingCart, Trash2, Printer, Download, ChevronDown, ChevronUp, Tag } from 'lucide-react';
+import { createSale, deleteSale, fetchCatalog, fetchPromos, fetchStaffList, subscribeClients, subscribeSales } from '../api';
 import { downloadSaleDocPdf, printSaleDoc } from '../printSaleDoc';
 import ProductItemPicker from '../shared/ProductItemPicker';
 import InstallmentsList from '../shared/InstallmentsList';
-import type { CatalogProduct, FieldClient, Sale, Staff, StreetOrderItem } from '../types';
+import type { CatalogProduct, FieldClient, Promo, Sale, Staff, StreetOrderItem } from '../types';
 
 interface Props {
   token: string;
@@ -42,11 +42,16 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
   const [error, setError] = useState('');
   const [courierFilter, setCourierFilter] = useState('todos');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [promos, setPromos] = useState<Promo[]>([]);
+  const [promoId, setPromoId] = useState('');
+  const [promoQty, setPromoQty] = useState('1');
 
   useEffect(() => subscribeSales(token, setSales), [token]);
   useEffect(() => subscribeClients(token, setClients), [token]);
   useEffect(() => { if (!courier) fetchStaffList(token).then(setStaff).catch(() => {}); }, [token, courier]);
   useEffect(() => { fetchCatalog(token).then(setCatalog).catch(() => {}); }, [token]);
+  const loadPromos = useCallback(() => fetchPromos(token).then((r) => setPromos(r.promos.filter((p) => p.usable))).catch(() => {}), [token]);
+  useEffect(() => { void loadPromos(); }, [loadPromos]);
 
   const couriers = useMemo(() => staff.filter((s) => s.role === 'repartidor' || s.role === 'vendedor'), [staff]);
   const courierNames = useMemo(() => Array.from(new Set(sales.map((s) => s.courierName))), [sales]);
@@ -82,7 +87,30 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
     setFirstDueDate(today());
     setFrequency('semanal');
     setError('');
+    setPromoId('');
+    setPromoQty('1');
     setShowForm(true);
+    void loadPromos();
+  }
+
+  const selectedPromo = promos.find((p) => p.id === promoId);
+  function addPromo() {
+    if (!selectedPromo) { setError('Elegí una promo.'); return; }
+    const qty = Math.max(1, parseInt(promoQty, 10) || 1);
+    setError('');
+    setItems((list) => [
+      ...list,
+      {
+        promoId: selectedPromo.id,
+        description: `Promo ${selectedPromo.name}`,
+        quantity: qty,
+        unitPrice: selectedPromo.price,
+        subtotal: Math.round(selectedPromo.price * qty * 100) / 100,
+        components: selectedPromo.items.map((i) => ({ code: i.code, description: i.description, quantity: i.quantity })),
+      },
+    ]);
+    setPromoId('');
+    setPromoQty('1');
   }
 
   // Evita que un doble toque cargue lo mismo dos veces.
@@ -120,6 +148,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
       });
       setShowForm(false);
       fetchCatalog(token).then(setCatalog).catch(() => {});
+      void loadPromos();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar la venta.');
     }
@@ -215,6 +244,34 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
             </>
           )}
 
+          {promos.length > 0 && (
+            <div className="card" style={{ marginBottom: 12, borderColor: '#FE480644' }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Tag size={14} color="#FE4806" /> Agregar una promo
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px', gap: 10 }}>
+                <select className="input-field" value={promoId} onChange={(e) => setPromoId(e.target.value)}>
+                  <option value="">Elegir promo…</option>
+                  {promos.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name} — {fmt(p.price)}</option>
+                  ))}
+                </select>
+                <input className="input-field" inputMode="numeric" value={promoQty} onChange={(e) => setPromoQty(e.target.value)} aria-label="Cantidad de promos" />
+              </div>
+              {selectedPromo && (
+                <div style={{ fontSize: 12, color: '#999', marginTop: 8 }}>
+                  Incluye: {selectedPromo.items.map((i) => `${i.quantity} × ${i.description}`).join(' + ')}
+                  {selectedPromo.available < (parseInt(promoQty, 10) || 1) && (
+                    <span style={{ color: '#f87171' }}> · ⚠ No alcanza el stock (hay para {selectedPromo.available}); se puede cargar igual y queda en negativo.</span>
+                  )}
+                </div>
+              )}
+              <button className="btn-secondary" style={{ marginTop: 10, width: '100%', justifyContent: 'center' }} onClick={addPromo}>
+                <Plus size={14} /> Agregar promo
+              </button>
+            </div>
+          )}
+
           <ProductItemPicker catalog={catalog} items={items} onItemsChange={setItems} />
 
           <label style={{ marginTop: 14 }}>Nota (opcional)</label>
@@ -301,9 +358,16 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
                 <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #2d2d2d', display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     {s.items.map((it, i) => (
-                      <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#ccc' }}>
-                        <span>{it.quantity} × {it.description}</span>
-                        <span style={{ color: '#999' }}>{fmt(it.subtotal)}</span>
+                      <div key={i}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#ccc' }}>
+                          <span>{it.quantity} × {it.description}</span>
+                          <span style={{ color: '#999' }}>{fmt(it.subtotal)}</span>
+                        </div>
+                        {it.components && it.components.length > 0 && (
+                          <div style={{ fontSize: 12, color: '#777', paddingLeft: 14 }}>
+                            Incluye: {it.components.map((c) => `${c.quantity * it.quantity} × ${c.description}`).join(' + ')}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

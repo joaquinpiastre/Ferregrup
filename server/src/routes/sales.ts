@@ -4,7 +4,8 @@ import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
 import { addDays, addMonths, collectionsChanged } from '../collections.js';
-import { itemsJsonAgg, installmentsJsonAgg } from '../db/sqlFragments.js';
+import { saleItemsJsonAgg as itemsJsonAgg, installmentsJsonAgg } from '../db/sqlFragments.js';
+import { loadPromos } from './promos.js';
 
 export const salesRouter = Router();
 
@@ -39,7 +40,19 @@ const itemSchema = z.object({
   description: z.string().min(1),
   quantity: z.number().int().positive(),
   unitPrice: z.number().nonnegative(),
+  // Si es una promo, el precio y los productos salen de la promo (no de lo que mande el navegador).
+  promoId: z.string().optional(),
 });
+
+interface SaleLine {
+  code?: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  promoId?: string;
+  components?: { code: string; description: string; quantity: number }[];
+}
 
 const installmentsSchema = z.object({
   count: z.number().int().min(2).max(60),
@@ -79,7 +92,33 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
 
   const id = `sale-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const createdAt = Date.now();
-  const items = s.items.map((it) => ({ ...it, subtotal: Math.round(it.quantity * it.unitPrice * 100) / 100 }));
+
+  // Promos: tienen que existir, estar vigentes y ser visibles para quien vende.
+  const promoIds = [...new Set(s.items.map((it) => it.promoId).filter((x): x is string => !!x))];
+  const promos = new Map((promoIds.length ? await loadPromos(req.user!, promoIds) : []).map((p) => [p.id, p]));
+  for (const pid of promoIds) {
+    const p = promos.get(pid);
+    if (!p) {
+      res.status(400).json({ error: 'Una de las promos ya no existe o no está disponible para vos.' });
+      return;
+    }
+    if (!p.usable) {
+      res.status(400).json({ error: `La promo "${p.name}" no se puede vender: está pausada, venció o algún producto salió del catálogo.` });
+      return;
+    }
+  }
+  const items: SaleLine[] = s.items.map((it) => {
+    const p = it.promoId ? promos.get(it.promoId) : undefined;
+    if (!p) return { ...it, promoId: undefined, subtotal: Math.round(it.quantity * it.unitPrice * 100) / 100 };
+    return {
+      description: `Promo ${p.name}`,
+      quantity: it.quantity,
+      unitPrice: p.price,
+      subtotal: Math.round(it.quantity * p.price * 100) / 100,
+      promoId: p.id,
+      components: p.items.map((c) => ({ code: c.code, description: c.description, quantity: c.quantity })),
+    };
+  });
   const total = Math.round(items.reduce((sum, it) => sum + it.subtotal, 0) * 100) / 100;
 
   const installments = s.installments
@@ -103,12 +142,16 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       await client.query(
-        `insert into sale_items (sale_id, code, description, quantity, unit_price, subtotal, position)
-         values ($1,$2,$3,$4,$5,$6,$7)`,
-        [id, item.code ?? null, item.description, item.quantity, item.unitPrice, item.subtotal, i]
+        `insert into sale_items (sale_id, code, description, quantity, unit_price, subtotal, position, promo_id, components)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [id, item.code ?? null, item.description, item.quantity, item.unitPrice, item.subtotal, i, item.promoId ?? null, item.components ? JSON.stringify(item.components) : null]
       );
       if (item.code) {
         await client.query(`update catalog_products set stock = stock - $2 where code = $1`, [item.code, item.quantity]);
+      }
+      // Una promo descuenta cada producto que la compone, tantas veces como promos se vendan.
+      for (const c of item.components ?? []) {
+        await client.query(`update catalog_products set stock = stock - $2 where code = $1`, [c.code, c.quantity * item.quantity]);
       }
     }
     if (installments) {
@@ -130,7 +173,9 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
   await logActivity(
     req.user!,
     'sale.create',
-    `Cargó una venta de ${total} para ${s.clientName} (repartidor ${courierName})${installments ? ` en ${installments.length} cuotas` : ''}`
+    `Cargó una venta de ${total} para ${s.clientName} (repartidor ${courierName})${installments ? ` en ${installments.length} cuotas` : ''}${
+      promoIds.length ? ` con ${items.filter((it) => it.promoId).map((it) => `${it.quantity} x ${it.description}`).join(', ')}` : ''
+    }`
   );
   res.json({ id, amount: total, createdAt });
 });
@@ -140,11 +185,14 @@ salesRouter.delete('/sales/:id', requireAuth, requireRole('admin'), async (req, 
   try {
     await client.query('begin');
     const { rows: items } = await client.query(
-      `select code, quantity from sale_items where sale_id = $1 and code is not null`,
+      `select code, quantity, components from sale_items where sale_id = $1 and (code is not null or components is not null)`,
       [req.params.id]
     );
     for (const item of items) {
-      await client.query(`update catalog_products set stock = stock + $2 where code = $1`, [item.code, item.quantity]);
+      if (item.code) await client.query(`update catalog_products set stock = stock + $2 where code = $1`, [item.code, item.quantity]);
+      for (const c of (item.components ?? []) as { code: string; quantity: number }[]) {
+        await client.query(`update catalog_products set stock = stock + $2 where code = $1`, [c.code, c.quantity * item.quantity]);
+      }
     }
     const del = await client.query(`delete from sales where id = $1`, [req.params.id]);
     if (del.rowCount === 0) {

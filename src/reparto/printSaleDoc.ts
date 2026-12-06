@@ -26,7 +26,9 @@ function saleDocHtml(doc: SaleDoc): string {
     clientName: doc.clientName,
     rows: doc.items.map((it) => ({
       code: it.code,
-      detail: `${it.quantity} x ${it.description} (${money(it.unitPrice)} c/u)`,
+      detail: `${it.quantity} x ${it.description} (${money(it.unitPrice)} c/u)${
+        it.components?.length ? ` — incluye: ${it.components.map((c) => `${c.quantity * it.quantity} x ${c.description}`).join(' + ')}` : ''
+      }`,
       amount: it.subtotal,
     })),
     total: doc.total,

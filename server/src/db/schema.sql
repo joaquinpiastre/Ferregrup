@@ -509,3 +509,43 @@ create table if not exists web_settings (
 );
 
 insert into web_settings (id) values (1) on conflict (id) do nothing;
+
+-- ─── Promos (combos de productos con un precio especial) ────────────────────────
+-- El admin arma promos para todos los vendedores (owner_id null) o para uno en particular;
+-- vendedores y repartidores arman las suyas. Al venderse, se descuenta el stock de cada producto.
+create table if not exists promos (
+  id text primary key,
+  name text not null,
+  description text,
+  price numeric(12,2) not null check (price > 0),
+  owner_id text references staff(id),
+  owner_name text,
+  created_by text not null,
+  created_by_name text not null,
+  created_by_role text not null,
+  active boolean not null default true,
+  valid_until date,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null
+);
+create index if not exists idx_promos_owner on promos (owner_id);
+
+create table if not exists promo_items (
+  promo_id text not null references promos(id) on delete cascade,
+  code text not null references catalog_products(code),
+  quantity integer not null check (quantity > 0),
+  position integer not null default 0,
+  primary key (promo_id, code)
+);
+
+-- Un renglón de venta puede ser una promo: guarda qué productos llevaba al venderse
+-- (por si después se edita o se borra la promo) para poder devolver el stock si se anula la venta.
+alter table sale_items add column if not exists promo_id text;
+alter table sale_items add column if not exists components json;
+
+create table if not exists promo_settings (
+  id integer primary key default 1 check (id = 1),
+  seller_max_discount numeric(5,2) not null default 10,
+  updated_at_ms bigint
+);
+insert into promo_settings (id) values (1) on conflict (id) do nothing;

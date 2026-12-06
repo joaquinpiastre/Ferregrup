@@ -15,6 +15,24 @@ export const itemsJsonAgg = `
   ) as items
 `;
 
+// Igual que itemsJsonAgg pero para ventas: un renglón puede ser una promo, con los productos que llevaba.
+export const saleItemsJsonAgg = `
+  coalesce(
+    json_agg(
+      json_build_object(
+        'code', i.code,
+        'description', i.description,
+        'quantity', i.quantity,
+        'unitPrice', i.unit_price,
+        'subtotal', i.subtotal,
+        'promoId', i.promo_id,
+        'components', i.components
+      ) order by i.position
+    ) filter (where i.id is not null),
+    '[]'::json
+  ) as items
+`;
+
 // Agrega las cuotas de una venta como JSON (subconsulta correlacionada, no depende
 // de join/group by); el alias de la tabla `sales` en la consulta externa debe ser `s`.
 export const installmentsJsonAgg = `

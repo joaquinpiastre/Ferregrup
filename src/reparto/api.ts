@@ -39,6 +39,8 @@ import type {
   VanItem,
   VanMovement,
   VanMovementKind,
+  Promo,
+  PromoInput,
   WebCategory,
   WebOrder,
   WebOrderStatus,
@@ -732,4 +734,32 @@ export async function fetchWebSettings(token: string): Promise<WebSettings> {
 
 export async function saveWebSettings(token: string, settings: WebSettings): Promise<void> {
   await request('/store/admin/settings', { method: 'PUT', body: JSON.stringify(settings) }, token);
+}
+
+// ─── Promos ─────────────────────────────────────────────────────────────────
+
+export async function fetchPromos(token: string): Promise<{ promos: Promo[]; sellerMaxDiscount: number }> {
+  return request('/promos', {}, token);
+}
+
+export function subscribePromos(token: string, onChange: (v: { promos: Promo[]; sellerMaxDiscount: number }) => void, onError?: (err: unknown) => void): () => void {
+  return poll(() => fetchPromos(token), onChange, onError);
+}
+
+export async function createPromo(token: string, promo: PromoInput): Promise<Promo> {
+  const { promo: p } = await request<{ promo: Promo }>('/promos', { method: 'POST', body: JSON.stringify(promo) }, token);
+  return p;
+}
+
+export async function updatePromo(token: string, id: string, patch: Partial<PromoInput>): Promise<Promo> {
+  const { promo } = await request<{ promo: Promo }>(`/promos/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }, token);
+  return promo;
+}
+
+export async function deletePromo(token: string, id: string): Promise<void> {
+  await request(`/promos/${encodeURIComponent(id)}`, { method: 'DELETE' }, token);
+}
+
+export async function savePromoSettings(token: string, sellerMaxDiscount: number): Promise<void> {
+  await request('/promos/settings', { method: 'PUT', body: JSON.stringify({ sellerMaxDiscount }) }, token);
 }

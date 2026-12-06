@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Send, MapPin, CalendarClock, Map, History, UserCheck, Package, UserCog, Radio, Wallet, Banknote, ShoppingCart, Target, Building2, ScrollText, FileText, BarChart3, Boxes, AlertTriangle, Truck, Sparkles, Bot, ShoppingBag, Store, Settings2 } from 'lucide-react';
+import { Send, MapPin, CalendarClock, Map, History, UserCheck, Package, UserCog, Radio, Wallet, Banknote, ShoppingCart, Target, Building2, ScrollText, FileText, BarChart3, Boxes, AlertTriangle, Truck, Sparkles, Bot, ShoppingBag, Store, Settings2, Tag } from 'lucide-react';
 import AppSidebar from '../../components/AppSidebar';
 import type { SidebarSection } from '../../components/AppSidebar';
 import { fetchStreetOrders, subscribeNewWebOrders, subscribeStreetOrders } from '../api';
@@ -26,6 +26,7 @@ import ProveedoresPanel from './ProveedoresPanel';
 import LogsPanel from './LogsPanel';
 import IAPanel from './IAPanel';
 import AsistentePanel from '../shared/AsistentePanel';
+import PromosPanel from '../shared/PromosPanel';
 import { AjustesTiendaPanel, PedidosWebPanel, ProductosWebPanel, VerTiendaLink } from './TiendaPanel';
 import type { Session, StreetOrder } from '../types';
 
@@ -38,7 +39,7 @@ type Section =
   | 'pedidos' | 'rutas' | 'planificacion' | 'mapa' | 'historial'
   | 'clientes' | 'catalogo' | 'stock' | 'camioneta'
   | 'equipo' | 'trackers'
-  | 'estadisticas' | 'cobros' | 'atrasados' | 'cuentas' | 'ventas' | 'cotizaciones' | 'objetivos' | 'proveedores'
+  | 'estadisticas' | 'cobros' | 'atrasados' | 'cuentas' | 'ventas' | 'promos' | 'cotizaciones' | 'objetivos' | 'proveedores'
   | 'logs' | 'asistente' | 'ia'
   | 'web-pedidos' | 'web-productos' | 'web-ajustes';
 
@@ -81,6 +82,7 @@ const buildSections = (newWebOrders: number): SidebarSection[] => [
       { id: 'cobros', label: 'Cobros', icon: Wallet },
       { id: 'atrasados', label: 'Atrasados', icon: AlertTriangle },
       { id: 'ventas', label: 'Ventas', icon: ShoppingCart },
+      { id: 'promos', label: 'Promos', icon: Tag },
       { id: 'cotizaciones', label: 'Cotizaciones', icon: FileText },
       { id: 'objetivos', label: 'Objetivos', icon: Target },
       { id: 'proveedores', label: 'Proveedores', icon: Building2 },
@@ -167,6 +169,7 @@ export default function AdminShell({ session, onLogout }: Props) {
           {section === 'cotizaciones' && <CotizacionesPanel token={session.token} />}
           {section === 'objetivos' && <ObjetivosPanel token={session.token} />}
           {section === 'proveedores' && <ProveedoresPanel token={session.token} />}
+          {section === 'promos' && <PromosPanel token={session.token} isAdmin />}
           {section === 'logs' && <LogsPanel token={session.token} />}
           {section === 'asistente' && <AsistentePanel session={session} />}
           {section === 'ia' && <IAPanel token={session.token} />}

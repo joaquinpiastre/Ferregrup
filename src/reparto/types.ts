@@ -6,6 +6,10 @@ export interface StreetOrderItem {
   quantity: number;
   unitPrice: number;
   subtotal: number;
+  /** Si el renglón es una promo (solo en ventas). */
+  promoId?: string;
+  /** Productos que lleva cada promo vendida. */
+  components?: { code: string; description: string; quantity: number }[];
 }
 
 export interface NearbyClient {
@@ -571,3 +575,54 @@ export type WebProductPatch = Partial<{
   featured: boolean;
   rank: number | null;
 }>;
+
+// ─── Promos ─────────────────────────────────────────────────────────────────
+
+export interface PromoItem {
+  code: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  stock: number;
+  active: boolean;
+}
+
+export interface Promo {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  /** Suma de los productos sueltos, a precio de hoy. */
+  normalPrice: number;
+  discountPct: number;
+  /** null = para todos los vendedores. */
+  ownerId: string | null;
+  ownerName: string | null;
+  createdBy: string;
+  createdByName: string;
+  active: boolean;
+  validUntil: string | null;
+  expired: boolean;
+  /** Activa, vigente y con todos sus productos en el catálogo. */
+  usable: boolean;
+  /** Cuántas promos alcanzan con el stock actual. */
+  available: number;
+  sold: number;
+  canEdit: boolean;
+  items: PromoItem[];
+  /** Solo admin: costo con IVA y ganancia. */
+  cost?: number;
+  profit?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PromoInput {
+  name: string;
+  description?: string | null;
+  price: number;
+  items: { code: string; quantity: number }[];
+  validUntil?: string | null;
+  ownerId?: string | null;
+  active?: boolean;
+}
