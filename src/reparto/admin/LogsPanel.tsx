@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollText, LogIn, UserCog, Banknote, ShoppingCart, Target, Truck, Package, Building2, Store, Tag } from 'lucide-react';
+import { ScrollText, LogIn, UserCog, Banknote, ShoppingCart, Target, Truck, Package, Building2, Store, Tag, MapPin, Percent, PackageCheck } from 'lucide-react';
 import { fetchStaffList, subscribeLogs } from '../api';
 import type { ActivityLogEntry, Staff } from '../types';
 
@@ -37,6 +37,12 @@ const ACTION_ICON: Record<string, typeof LogIn> = {
   'promo.update': Tag,
   'promo.delete': Tag,
   'promo.settings': Tag,
+  'zone.create': MapPin,
+  'zone.update': MapPin,
+  'settings.update': Percent,
+  'sale.delivery': PackageCheck,
+  'van.move': Truck,
+  'client.assign': UserCog,
 };
 
 export default function LogsPanel({ token }: Props) {

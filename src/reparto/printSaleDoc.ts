@@ -6,6 +6,9 @@ export interface SaleDoc {
   title: string;
   fileNameBase: string;
   clientName?: string;
+  clientPhone?: string;
+  clientAddress?: string;
+  clientCity?: string;
   staffName: string;
   items: StreetOrderItem[];
   total: number;
@@ -24,6 +27,9 @@ function saleDocHtml(doc: SaleDoc): string {
     title: doc.title === 'Venta' ? 'REMITO' : doc.title.toUpperCase(),
     date: doc.createdAt,
     clientName: doc.clientName,
+    clientPhone: doc.clientPhone,
+    clientAddress: doc.clientAddress,
+    clientCity: doc.clientCity,
     rows: doc.items.map((it) => ({
       code: it.code,
       detail: `${it.quantity} x ${it.description} (${money(it.unitPrice)} c/u)${

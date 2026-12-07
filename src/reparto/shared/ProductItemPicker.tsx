@@ -87,12 +87,16 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
                   onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                 >
                   <span style={{ color: '#fff', fontSize: 13, flex: 1, minWidth: 0 }}>{p.description}</span>
+                  {p.vanQuantity ? <span className="badge badge-orange" style={{ flexShrink: 0 }}>Camioneta: {p.vanQuantity}</span> : null}
                   {p.stock <= 0 ? (
                     <span className="badge badge-red" style={{ flexShrink: 0 }}>Sin stock</span>
                   ) : (
                     <span className="badge badge-green" style={{ flexShrink: 0 }}>Stock: {p.stock}</span>
                   )}
-                  <span style={{ color: '#FE4806', fontWeight: 600, fontSize: 13, flexShrink: 0 }}>{fmt(p.unitPrice)}</span>
+                  <span style={{ color: '#FE4806', fontWeight: 600, fontSize: 13, flexShrink: 0 }}>
+                    {fmt(p.unitPrice)}
+                    {p.listPrice && p.listPrice !== p.unitPrice ? <span style={{ display: 'block', color: '#777', fontSize: 11, fontWeight: 400 }}>lista {fmt(p.listPrice)}</span> : null}
+                  </span>
                 </div>
               ))}
             </div>
@@ -108,7 +112,12 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
             <input className="input-field" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
           </div>
         </div>
-        {selectedCode && catalogByCode.get(selectedCode) && catalogByCode.get(selectedCode)!.stock <= 0 && (
+        {selectedCode && (catalogByCode.get(selectedCode)?.vanQuantity ?? 0) > 0 && (
+          <div style={{ color: '#fb923c', fontSize: 12, marginTop: 8 }}>
+            Tenés {catalogByCode.get(selectedCode)!.vanQuantity} en tu camioneta: se descuentan de ahí primero.
+          </div>
+        )}
+        {selectedCode && catalogByCode.get(selectedCode) && catalogByCode.get(selectedCode)!.stock <= 0 && !(catalogByCode.get(selectedCode)!.vanQuantity) && (
           <div style={{ color: '#f87171', fontSize: 12, marginTop: 8 }}>
             ⚠ Este producto no tiene stock cargado — se puede agregar igual, pero quedará en negativo.
           </div>

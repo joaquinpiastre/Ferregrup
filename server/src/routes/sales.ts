@@ -7,21 +7,23 @@ import { addDays, addMonths, collectionsChanged } from '../collections.js';
 import { saleItemsJsonAgg as itemsJsonAgg, installmentsJsonAgg } from '../db/sqlFragments.js';
 import { loadPromos } from './promos.js';
 import { canUseClient } from './clients.js';
+import { logVanMovement, returnToVan, takeFromVan } from './van.js';
 
 export const salesRouter = Router();
+
+const SALE_COLUMNS = `s.id, s.client_id as "clientId", s.client_name as "clientName", s.courier_id as "courierId",
+  s.courier_name as "courierName", s.amount, s.description, s.installments_total as "installmentsTotal",
+  s.created_at_ms as "createdAt", s.delivery_status as "deliveryStatus", s.delivered_at_ms as "deliveredAt",
+  s.delivered_by_name as "deliveredByName"`;
 
 salesRouter.get('/sales', requireAuth, async (req, res) => {
   const ownOnly = req.user!.role !== 'admin';
   const { rows } = await pool.query(
     ownOnly
-      ? `select s.id, s.client_id as "clientId", s.client_name as "clientName", s.courier_id as "courierId",
-           s.courier_name as "courierName", s.amount, s.description, s.installments_total as "installmentsTotal",
-           s.created_at_ms as "createdAt", ${itemsJsonAgg}, ${installmentsJsonAgg}
+      ? `select ${SALE_COLUMNS}, ${itemsJsonAgg}, ${installmentsJsonAgg}
          from sales s left join sale_items i on i.sale_id = s.id
          where s.courier_id = $1 group by s.id order by s.created_at_ms desc limit 200`
-      : `select s.id, s.client_id as "clientId", s.client_name as "clientName", s.courier_id as "courierId",
-           s.courier_name as "courierName", s.amount, s.description, s.installments_total as "installmentsTotal",
-           s.created_at_ms as "createdAt", ${itemsJsonAgg}, ${installmentsJsonAgg}
+      : `select ${SALE_COLUMNS}, ${itemsJsonAgg}, ${installmentsJsonAgg}
          from sales s left join sale_items i on i.sale_id = s.id
          group by s.id order by s.created_at_ms desc limit 300`,
     ownOnly ? [req.user!.sub] : []
@@ -31,6 +33,7 @@ salesRouter.get('/sales', requireAuth, async (req, res) => {
       ...r,
       amount: Number(r.amount),
       createdAt: Number(r.createdAt),
+      deliveredAt: r.deliveredAt === null ? undefined : Number(r.deliveredAt),
       installmentsTotal: r.installmentsTotal === null ? undefined : Number(r.installmentsTotal),
     })),
   });
@@ -45,6 +48,14 @@ const itemSchema = z.object({
   promoId: z.string().optional(),
 });
 
+interface Component {
+  code: string;
+  description: string;
+  quantity: number;
+  /** Cuántas unidades (en total, para todas las promos del renglón) salieron de la camioneta. */
+  fromVan?: number;
+}
+
 interface SaleLine {
   code?: string;
   description: string;
@@ -52,13 +63,23 @@ interface SaleLine {
   unitPrice: number;
   subtotal: number;
   promoId?: string;
-  components?: { code: string; description: string; quantity: number }[];
+  components?: Component[];
+  fromVan?: number;
 }
 
 const installmentsSchema = z.object({
   count: z.number().int().min(2).max(60),
   firstDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  frequency: z.enum(['semanal', 'mensual']).default('semanal'),
+  frequency: z.enum(['semanal', 'quincenal', 'mensual']).default('semanal'),
+});
+
+// Cobro en el momento (venta de contado): efectivo, transferencia, cheque o echeq.
+const paymentSchema = z.object({
+  method: z.enum(['efectivo', 'transferencia', 'cheque', 'echeq', 'otro']),
+  amount: z.number().positive(),
+  checkNumber: z.string().trim().max(40).optional(),
+  bank: z.string().trim().max(60).optional(),
+  checkDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 const saleSchema = z.object({
@@ -69,6 +90,9 @@ const saleSchema = z.object({
   description: z.string().optional(),
   items: z.array(itemSchema).min(1),
   installments: installmentsSchema.optional(),
+  // true = el cliente ya se lo llevó (no pasa por Transporte).
+  delivered: z.boolean().optional(),
+  payment: paymentSchema.optional(),
 });
 
 // Divide `totalCents` en `count` partes lo más iguales posible (en centavos), sin perder
@@ -79,6 +103,10 @@ function splitCents(totalCents: number, count: number): number[] {
   return Array.from({ length: count }, (_, i) => base + (i >= count - remainder ? 1 : 0));
 }
 
+function dueDateFor(firstDueDate: string, frequency: 'semanal' | 'quincenal' | 'mensual', i: number): string {
+  if (frequency === 'mensual') return addMonths(firstDueDate, i);
+  return addDays(firstDueDate, i * (frequency === 'quincenal' ? 14 : 7));
+}
 
 salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vendedor'), async (req, res) => {
   const parsed = saleSchema.safeParse(req.body);
@@ -127,37 +155,71 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
   });
   const total = Math.round(items.reduce((sum, it) => sum + it.subtotal, 0) * 100) / 100;
 
+  if (s.payment && s.installments) {
+    res.status(400).json({ error: 'Una venta en cuotas no se cobra en el momento: registrá el cobro desde Cobros.' });
+    return;
+  }
+  if (s.payment && s.payment.amount > total + 0.5) {
+    res.status(400).json({ error: 'El cobro no puede ser mayor que el total de la venta.' });
+    return;
+  }
+  if (s.payment && (s.payment.method === 'cheque' || s.payment.method === 'echeq') && !s.payment.checkDueDate) {
+    res.status(400).json({ error: 'Poné la fecha de cobro del cheque.' });
+    return;
+  }
+
   const installments = s.installments
     ? splitCents(Math.round(total * 100), s.installments.count).map((cents, i) => ({
         number: i + 1,
         amount: cents / 100,
-        dueDate: s.installments!.frequency === 'mensual'
-          ? addMonths(s.installments!.firstDueDate, i)
-          : addDays(s.installments!.firstDueDate, i * 7),
+        dueDate: dueDateFor(s.installments!.firstDueDate, s.installments!.frequency, i),
       }))
     : null;
 
+  let deliveryStatus: 'a_entregar' | 'entregada';
   const client = await pool.connect();
   try {
     await client.query('begin');
+    // Lo que el vendedor lleva en su camioneta se descuenta de ahí; el resto, del depósito.
+    let allFromVan = items.length > 0;
+    for (const item of items) {
+      if (item.code) {
+        item.fromVan = await takeFromVan(client, courierId, item.code, item.quantity);
+        if (item.fromVan < item.quantity) allFromVan = false;
+      } else if (item.components) {
+        for (const c of item.components) {
+          c.fromVan = await takeFromVan(client, courierId, c.code, c.quantity * item.quantity);
+          if (c.fromVan < c.quantity * item.quantity) allFromVan = false;
+        }
+      } else allFromVan = false;
+    }
+    deliveryStatus = s.delivered || allFromVan ? 'entregada' : 'a_entregar';
+
     await client.query(
-      `insert into sales (id, client_id, client_name, courier_id, courier_name, amount, description, installments_total, created_at_ms)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [id, s.clientId ?? null, s.clientName, courierId, courierName, total, s.description ?? null, installments?.length ?? null, createdAt]
+      `insert into sales (id, client_id, client_name, courier_id, courier_name, amount, description, installments_total, created_at_ms,
+         delivery_status, delivered_at_ms, delivered_by_name)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        id, s.clientId ?? null, s.clientName, courierId, courierName, total, s.description ?? null, installments?.length ?? null, createdAt,
+        deliveryStatus, deliveryStatus === 'entregada' ? createdAt : null, deliveryStatus === 'entregada' ? courierName : null,
+      ]
     );
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       await client.query(
-        `insert into sale_items (sale_id, code, description, quantity, unit_price, subtotal, position, promo_id, components)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [id, item.code ?? null, item.description, item.quantity, item.unitPrice, item.subtotal, i, item.promoId ?? null, item.components ? JSON.stringify(item.components) : null]
+        `insert into sale_items (sale_id, code, description, quantity, unit_price, subtotal, position, promo_id, components, from_van)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [id, item.code ?? null, item.description, item.quantity, item.unitPrice, item.subtotal, i, item.promoId ?? null,
+          item.components ? JSON.stringify(item.components) : null, item.fromVan ?? 0]
       );
-      if (item.code) {
-        await client.query(`update catalog_products set stock = stock - $2 where code = $1`, [item.code, item.quantity]);
-      }
-      // Una promo descuenta cada producto que la compone, tantas veces como promos se vendan.
-      for (const c of item.components ?? []) {
-        await client.query(`update catalog_products set stock = stock - $2 where code = $1`, [c.code, c.quantity * item.quantity]);
+      const lines = item.code
+        ? [{ code: item.code, description: item.description, units: item.quantity, fromVan: item.fromVan ?? 0 }]
+        : (item.components ?? []).map((c) => ({ code: c.code, description: c.description, units: c.quantity * item.quantity, fromVan: c.fromVan ?? 0 }));
+      for (const l of lines) {
+        if (l.units - l.fromVan > 0) await client.query(`update catalog_products set stock = stock - $2 where code = $1`, [l.code, l.units - l.fromVan]);
+        if (l.fromVan > 0) {
+          await logVanMovement(client, { code: l.code, description: l.description, quantity: l.fromVan, kind: 'venta', courierId, courierName, notes: `Venta a ${s.clientName}`, staffId: req.user!.sub, staffName: req.user!.name });
+        }
       }
     }
     // Un cliente sin asignar queda asignado a quien le hizo la primera venta (si es repartidor o vendedor).
@@ -176,6 +238,15 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
         );
       }
     }
+    if (s.payment) {
+      const p = s.payment;
+      await client.query(
+        `insert into payments (id, client_id, client_name, courier_id, courier_name, amount, method, check_number, bank, check_due_date, notes, sale_id, created_at_ms)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [`pay-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, s.clientId ?? null, s.clientName, courierId, courierName, p.amount, p.method,
+          p.checkNumber || null, p.bank || null, p.checkDueDate ?? null, 'Cobrado al hacer la venta', id, createdAt]
+      );
+    }
     await client.query('commit');
   } catch (e) {
     await client.query('rollback');
@@ -187,33 +258,42 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
   await logActivity(
     req.user!,
     'sale.create',
-    `Cargó una venta de ${total} para ${s.clientName} (repartidor ${courierName})${installments ? ` en ${installments.length} cuotas` : ''}${
+    `Cargó una venta de ${total} para ${s.clientName} (repartidor ${courierName})${installments ? ` en ${installments.length} cuotas ${s.installments!.frequency === 'semanal' ? 'semanales' : s.installments!.frequency === 'quincenal' ? 'quincenales' : 'mensuales'}` : ''}${
       promoIds.length ? ` con ${items.filter((it) => it.promoId).map((it) => `${it.quantity} x ${it.description}`).join(', ')}` : ''
-    }`
+    }${s.payment ? `, cobrada en el momento (${s.payment.method})` : ''}${deliveryStatus === 'a_entregar' ? ' — a entregar' : ''}`
   );
-  res.json({ id, amount: total, createdAt });
+  res.json({ id, amount: total, createdAt, deliveryStatus });
 });
 
 salesRouter.delete('/sales/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('begin');
-    const { rows: items } = await client.query(
-      `select code, quantity, components from sale_items where sale_id = $1 and (code is not null or components is not null)`,
-      [req.params.id]
-    );
-    for (const item of items) {
-      if (item.code) await client.query(`update catalog_products set stock = stock + $2 where code = $1`, [item.code, item.quantity]);
-      for (const c of (item.components ?? []) as { code: string; quantity: number }[]) {
-        await client.query(`update catalog_products set stock = stock + $2 where code = $1`, [c.code, c.quantity * item.quantity]);
-      }
-    }
-    const del = await client.query(`delete from sales where id = $1`, [req.params.id]);
-    if (del.rowCount === 0) {
+    const { rows: sale } = await client.query(`select courier_id, courier_name, client_name from sales where id = $1`, [req.params.id]);
+    if (!sale[0]) {
       await client.query('rollback');
       res.status(404).json({ error: 'Venta no encontrada.' });
       return;
     }
+    const { courier_id: courierId, courier_name: courierName } = sale[0];
+    const { rows: items } = await client.query(
+      `select code, description, quantity, components, from_van from sale_items where sale_id = $1 and (code is not null or components is not null)`,
+      [req.params.id]
+    );
+    // Lo que había salido de la camioneta vuelve a la camioneta; el resto, al depósito.
+    for (const item of items) {
+      const lines = item.code
+        ? [{ code: item.code as string, description: item.description as string, units: Number(item.quantity), fromVan: Number(item.from_van ?? 0) }]
+        : ((item.components ?? []) as Component[]).map((c) => ({ code: c.code, description: c.description, units: c.quantity * Number(item.quantity), fromVan: c.fromVan ?? 0 }));
+      for (const l of lines) {
+        if (l.units - l.fromVan > 0) await client.query(`update catalog_products set stock = stock + $2 where code = $1`, [l.code, l.units - l.fromVan]);
+        if (l.fromVan > 0) {
+          await returnToVan(client, courierId, l.code, l.fromVan);
+          await logVanMovement(client, { code: l.code, description: l.description, quantity: l.fromVan, kind: 'anulacion', courierId, courierName, notes: `Venta anulada (${sale[0].client_name})`, staffId: req.user!.sub, staffName: req.user!.name });
+        }
+      }
+    }
+    await client.query(`delete from sales where id = $1`, [req.params.id]);
     await client.query('commit');
   } catch (e) {
     await client.query('rollback');
@@ -223,5 +303,66 @@ salesRouter.delete('/sales/:id', requireAuth, requireRole('admin'), async (req, 
   }
   collectionsChanged();
   await logActivity(req.user!, 'sale.delete', `Eliminó una venta cargada`);
+  res.json({ ok: true });
+});
+
+// ─── Entregas (Transporte) ───────────────────────────────────────────────────────
+// Ventas que todavía no se entregaron: el transporte las ve con dirección, teléfono, zona y
+// días de atraso, y las marca entregadas. Si el transporte tiene zonas, ve solo las de sus zonas.
+
+salesRouter.get('/deliveries', requireAuth, requireRole('admin', 'transporte'), async (req, res) => {
+  const status = req.query.status === 'entregada' ? 'entregada' : 'a_entregar';
+  const params: unknown[] = [status];
+  let zoneFilter = '';
+  if (req.user!.role === 'transporte') {
+    const { rows: z } = await pool.query(`select zone_id from staff_zones where staff_id = $1`, [req.user!.sub]);
+    if (z.length) {
+      params.push(z.map((r) => r.zone_id));
+      zoneFilter = `and (c.zone_id = any($${params.length}::text[]) or c.zone_id is null)`;
+    }
+  }
+  const { rows } = await pool.query(
+    `select ${SALE_COLUMNS}, s.delivery_notes as "deliveryNotes",
+       c.address, c.phone, c.zone_id as "zoneId", z.name as "zoneName", ${itemsJsonAgg}
+     from sales s
+     left join sale_items i on i.sale_id = s.id
+     left join clients c on c.id = s.client_id
+     left join zones z on z.id = c.zone_id
+     where s.delivery_status = $1 ${zoneFilter}
+     group by s.id, c.address, c.phone, c.zone_id, z.name
+     order by ${status === 'a_entregar' ? 's.created_at_ms asc' : 's.delivered_at_ms desc nulls last'}
+     limit ${status === 'a_entregar' ? 500 : 150}`,
+    params
+  );
+  res.json({
+    deliveries: rows.map((r) => ({
+      ...r,
+      amount: Number(r.amount),
+      createdAt: Number(r.createdAt),
+      deliveredAt: r.deliveredAt === null ? undefined : Number(r.deliveredAt),
+      installmentsTotal: r.installmentsTotal === null ? undefined : Number(r.installmentsTotal),
+    })),
+  });
+});
+
+salesRouter.patch('/deliveries/:id', requireAuth, requireRole('admin', 'transporte'), async (req, res) => {
+  const parsed = z.object({ status: z.enum(['a_entregar', 'entregada']), notes: z.string().trim().max(300).optional() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Datos inválidos.' });
+    return;
+  }
+  const { status, notes } = parsed.data;
+  const done = status === 'entregada';
+  const { rows } = await pool.query(
+    `update sales set delivery_status = $2, delivered_at_ms = $3, delivered_by_name = $4,
+       delivery_notes = coalesce($5, delivery_notes)
+     where id = $1 returning client_name`,
+    [req.params.id, status, done ? Date.now() : null, done ? req.user!.name : null, notes || null]
+  );
+  if (!rows[0]) {
+    res.status(404).json({ error: 'Venta no encontrada.' });
+    return;
+  }
+  await logActivity(req.user!, 'sale.delivery', `${done ? 'Entregó' : 'Volvió a poner a entregar'} la venta de ${rows[0].client_name}${notes ? ` (${notes})` : ''}`);
   res.json({ ok: true });
 });

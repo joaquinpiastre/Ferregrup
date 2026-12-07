@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Banknote, Boxes, FileText, Home as HomeIcon, Package, ShoppingCart, Sparkles, Tag, UserCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, Banknote, Boxes, FileText, Home as HomeIcon, Package, ShoppingCart, Sparkles, Tag, Truck, UserCheck, Wallet } from 'lucide-react';
 import AppSidebar from '../../components/AppSidebar';
 import type { SidebarSection } from '../../components/AppSidebar';
 import { subscribeGoals } from '../api';
@@ -8,6 +8,7 @@ import AsistentePanel from '../shared/AsistentePanel';
 import ClientesPanel from '../shared/ClientesPanel';
 import CatalogoPanel from '../shared/CatalogoPanel';
 import StockPanel from '../admin/StockPanel';
+import CamionetaPanel from '../admin/CamionetaPanel';
 import VentasPanel from '../admin/VentasPanel';
 import CotizacionesPanel from '../admin/CotizacionesPanel';
 import CuentasPanel from '../admin/CuentasPanel';
@@ -22,17 +23,18 @@ interface Props {
 }
 
 // El vendedor vende y cobra, pero no reparte: no tiene ruta, turno (ni GPS) ni pedido en calle.
-type Section = 'home' | 'asistente' | 'ventas' | 'promos' | 'cotizaciones' | 'clientes' | 'catalogo' | 'stock' | 'cuentas' | 'cobros' | 'atrasados';
+type Section = 'home' | 'asistente' | 'ventas' | 'promos' | 'cotizaciones' | 'clientes' | 'catalogo' | 'stock' | 'camioneta' | 'cuentas' | 'cobros' | 'atrasados';
 
 const TITLES: Record<Section, string> = {
   home: 'Inicio',
   asistente: 'Asistente IA',
   ventas: 'Ventas',
   promos: 'Promos',
-  cotizaciones: 'Cotizaciones',
+  cotizaciones: 'Presupuestos',
   clientes: 'Clientes',
   catalogo: 'Catálogo',
   stock: 'Stock',
+  camioneta: 'Mi camioneta',
   cuentas: 'Cuentas corrientes',
   cobros: 'Cobros',
   atrasados: 'Atrasados',
@@ -50,7 +52,7 @@ const sections: SidebarSection[] = [
     links: [
       { id: 'ventas', label: 'Ventas', icon: ShoppingCart },
       { id: 'promos', label: 'Promos', icon: Tag },
-      { id: 'cotizaciones', label: 'Cotizaciones', icon: FileText },
+      { id: 'cotizaciones', label: 'Presupuestos', icon: FileText },
       { id: 'cobros', label: 'Cobros', icon: Wallet },
       { id: 'cuentas', label: 'Cuentas corrientes', icon: Banknote },
       { id: 'atrasados', label: 'Atrasados', icon: AlertTriangle },
@@ -61,6 +63,7 @@ const sections: SidebarSection[] = [
     links: [
       { id: 'catalogo', label: 'Catálogo', icon: Package },
       { id: 'stock', label: 'Stock', icon: Boxes },
+      { id: 'camioneta', label: 'Mi camioneta', icon: Truck },
       { id: 'clientes', label: 'Clientes', icon: UserCheck },
     ],
   },
@@ -75,7 +78,8 @@ function Inicio({ session, onNavigate }: { session: Session; onNavigate: (s: Sec
     { id: 'ventas', label: 'Cargar una venta', icon: ShoppingCart },
     { id: 'cobros', label: 'Registrar un cobro', icon: Wallet },
     { id: 'promos', label: 'Ver y armar promos', icon: Tag },
-    { id: 'cotizaciones', label: 'Armar una cotización', icon: FileText },
+    { id: 'cotizaciones', label: 'Armar un presupuesto', icon: FileText },
+    { id: 'camioneta', label: 'Ver mi camioneta', icon: Truck },
     { id: 'stock', label: 'Ver stock y precios', icon: Boxes },
   ];
 
@@ -123,6 +127,7 @@ export default function VendedorShell({ session, onLogout }: Props) {
           {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} mineId={session.staff.id} />}
           {section === 'catalogo' && <CatalogoPanel token={session.token} canEdit={false} />}
           {section === 'stock' && <StockPanel token={session.token} readOnly />}
+          {section === 'camioneta' && <CamionetaPanel token={session.token} mine />}
           {section === 'cuentas' && <CuentasPanel token={session.token} mineId={session.staff.id} />}
           {section === 'cobros' && <CobrosForm session={session} />}
           {section === 'atrasados' && <AtrasadosPanel token={session.token} />}

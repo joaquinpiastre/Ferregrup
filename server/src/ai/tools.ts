@@ -1572,7 +1572,7 @@ const saleSchema = z.object({
     .object({
       cantidad: z.number().int().min(2).max(60),
       primerVencimiento: dateField,
-      frecuencia: z.enum(['semanal', 'mensual']),
+      frecuencia: z.enum(['semanal', 'quincenal', 'mensual']),
     })
     .optional()
     .describe('Solo si la venta se cobra en cuotas.'),
@@ -1621,7 +1621,7 @@ const cargarVenta = defineTool({
           ),
           `Vendedor: ${s.courier.name}`,
           ...(input.cuotas
-            ? [`${input.cuotas.cantidad} cuotas ${input.cuotas.frecuencia === 'semanal' ? 'semanales' : 'mensuales'} desde el ${input.cuotas.primerVencimiento}`]
+            ? [`${input.cuotas.cantidad} cuotas ${input.cuotas.frecuencia === 'semanal' ? 'semanales' : input.cuotas.frecuencia === 'quincenal' ? 'quincenales' : 'mensuales'} desde el ${input.cuotas.primerVencimiento}`]
             : []),
           ...(input.descripcion ? [input.descripcion] : []),
         ],

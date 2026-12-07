@@ -11,13 +11,14 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 // Repartidores y vendedores ven las de sus clientes asignados; el admin, todas.
 overdueRouter.get('/overdue', requireAuth, async (req, res) => {
   const courierId = req.user!.role !== 'admin' ? req.user!.sub : undefined;
-  res.json(await cachedCollections(`overdue:${courierId ?? '*'}`, () => computeOverdue(courierId)));
+  const byCollector = req.user!.role === 'cobrador';
+  res.json(await cachedCollections(`overdue:${byCollector ? 'cob:' : ''}${courierId ?? '*'}`, () => computeOverdue(courierId, byCollector)));
 });
 
-async function computeOverdue(courierId: string | undefined) {
+async function computeOverdue(courierId: string | undefined, byCollector = false) {
   const thisWeek = mondayOf(arToday());
   // Solo las cuotas vencidas antes de esta semana y todavía sin cobrar del todo (filtrado en la base).
-  const installments = await loadOverdueInstallments(thisWeek, courierId);
+  const installments = await loadOverdueInstallments(thisWeek, courierId, byCollector);
 
   const clients = new Map<string, {
     clientId: string | null;

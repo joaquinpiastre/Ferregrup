@@ -318,7 +318,7 @@ export default function AsistentePanel({ session, compact }: Props) {
               : null;
   const canType = !!me && !blockedReason && !busy;
   const canAttach = canType && session.staff.role === 'admin' && me?.access === 'write';
-  const suggestions = SUGGESTIONS[session.staff.role];
+  const suggestions: string[] = (SUGGESTIONS as Record<string, string[]>)[session.staff.role] ?? [];
 
   const list = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

@@ -28,12 +28,24 @@ export interface StreetOrder {
   notes?: string;
   nearbyClients: NearbyClient[];
   clientName?: string;
+  clientPhone?: string;
   status: StreetOrderStatus;
   createdAt: number;
 }
 
-/** admin: todo · repartidor: vende, cobra y reparte · vendedor: vende y cobra (sin reparto). */
-export type StaffRole = 'admin' | 'repartidor' | 'vendedor';
+/**
+ * admin: todo · repartidor: vende, cobra y reparte · vendedor: vende y cobra (sin reparto) ·
+ * cobrador: cuentas corrientes, atrasados y objetivo de sus clientes · transporte: entregas.
+ */
+export type StaffRole = 'admin' | 'repartidor' | 'vendedor' | 'cobrador' | 'transporte';
+
+export const ROLE_LABEL: Record<StaffRole, string> = {
+  admin: 'Administrador',
+  repartidor: 'Repartidor',
+  vendedor: 'Vendedor',
+  cobrador: 'Cobrador',
+  transporte: 'Transporte',
+};
 
 export interface Staff {
   id: string;
@@ -61,6 +73,12 @@ export interface FieldClient {
   /** Repartidor o vendedor que tiene asignado el cliente (null = sin asignar, solo lo ve el admin). */
   sellerId?: string | null;
   sellerName?: string | null;
+  dni?: string | null;
+  zoneId?: string | null;
+  zoneName?: string | null;
+  /** Cobrador asignado (además del vendedor). */
+  collectorId?: string | null;
+  collectorName?: string | null;
 }
 
 // ─── Catálogo de reparto ────────────────────────────────────────────────────
@@ -74,6 +92,12 @@ export interface CatalogProduct {
   ivaRate: number;
   /** De qué proveedor sale (solo llega para el admin). */
   supplier?: string;
+  /** Para quien vende a precio mayorista: el precio de lista (unitPrice ya es el mayorista). */
+  listPrice?: number;
+  /** Solo admin: precio mayorista. */
+  wholesalePrice?: number;
+  /** Cuántas lleva en su camioneta quien consulta. */
+  vanQuantity?: number;
 }
 
 // ─── Rutas del día ──────────────────────────────────────────────────────────
@@ -111,7 +135,7 @@ export interface Shift {
 
 // ─── Cobros ─────────────────────────────────────────────────────────────────
 
-export type PaymentMethod = 'efectivo' | 'transferencia' | 'cheque' | 'otro';
+export type PaymentMethod = 'efectivo' | 'transferencia' | 'cheque' | 'echeq' | 'otro';
 
 export interface Payment {
   id: string;
@@ -123,6 +147,10 @@ export interface Payment {
   method: PaymentMethod;
   checkNumber?: string;
   bank?: string;
+  /** Fecha de cobro de un cheque o echeq (AAAA-MM-DD). */
+  checkDueDate?: string | null;
+  /** Si se cobró al hacer la venta. */
+  saleId?: string | null;
   notes?: string;
   installmentId?: string;
   createdAt: number;
@@ -130,7 +158,7 @@ export interface Payment {
 
 // ─── Camioneta ──────────────────────────────────────────────────────────────
 
-export type VanMovementKind = 'carga' | 'devolucion' | 'muestra';
+export type VanMovementKind = 'carga' | 'devolucion' | 'muestra' | 'venta' | 'anulacion';
 
 export interface VanItem {
   code: string;
@@ -159,6 +187,9 @@ export interface TeamMember {
   name: string;
   role: StaffRole;
   active: boolean;
+  /** Vende a precio mayorista. */
+  wholesale: boolean;
+  zoneIds: string[];
 }
 
 // ─── Trackers GPS físicos ───────────────────────────────────────────────────
@@ -231,6 +262,10 @@ export interface Sale {
   installmentsTotal?: number;
   installments: SaleInstallment[];
   createdAt: number;
+  /** a_entregar = la tiene que llevar Transporte. */
+  deliveryStatus?: 'a_entregar' | 'entregada';
+  deliveredAt?: number;
+  deliveredByName?: string | null;
 }
 
 // ─── Cotizaciones (no descuentan stock ni afectan la cuenta corriente) ───────
@@ -628,4 +663,32 @@ export interface PromoInput {
   validUntil?: string | null;
   ownerId?: string | null;
   active?: boolean;
+}
+
+// ─── Zonas, camionetas y entregas ───────────────────────────────────────────
+
+export interface Zone {
+  id: string;
+  name: string;
+  active: boolean;
+  clients: number;
+}
+
+export interface VanSummary {
+  id: string;
+  name: string;
+  role: StaffRole;
+  units: number;
+  products: number;
+  value: number;
+}
+
+export type DeliveryStatus = 'a_entregar' | 'entregada';
+
+export interface Delivery extends Sale {
+  address?: string | null;
+  phone?: string | null;
+  zoneId?: string | null;
+  zoneName?: string | null;
+  deliveryNotes?: string | null;
 }

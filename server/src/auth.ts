@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { pool } from './db/client.js';
 
 /** admin: todo · repartidor: vende, cobra y reparte · vendedor: vende y cobra (sin reparto). */
-export type StaffRole = 'admin' | 'repartidor' | 'vendedor';
+export type StaffRole = 'admin' | 'repartidor' | 'vendedor' | 'cobrador' | 'transporte';
 
 export interface AuthClaims {
   sub: string;

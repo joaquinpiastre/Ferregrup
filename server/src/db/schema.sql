@@ -18,7 +18,7 @@ alter table staff add constraint staff_role_check check (role in ('superadmin', 
 -- (vende, cobra y reparte) y 'vendedor' (vende y cobra, sin reparto)
 alter table staff drop constraint if exists staff_role_check;
 update staff set role = 'admin' where role = 'superadmin';
-alter table staff add constraint staff_role_check check (role in ('admin', 'repartidor', 'vendedor'));
+alter table staff add constraint staff_role_check check (role in ('admin', 'repartidor', 'vendedor', 'cobrador', 'transporte'));
 
 create table if not exists street_orders (
   id text primary key,
@@ -555,3 +555,71 @@ insert into promo_settings (id) values (1) on conflict (id) do nothing;
 -- el admin ve todos y los asigna. Sin asignar (null) = solo lo ve el admin.
 alter table clients add column if not exists seller_id text references staff(id);
 create index if not exists idx_clients_seller on clients (seller_id);
+
+-- ─── Diciembre 2026: zonas, mayorista, cobrador, transporte, camioneta por persona ─────
+-- Roles nuevos: 'cobrador' (cuentas corrientes, atrasados y objetivo de sus clientes) y
+-- 'transporte' (entrega las ventas pendientes). Ver staff_role_check más arriba.
+
+-- Quién vende a precio mayorista (los precios que ve en el catálogo y en las ventas).
+alter table staff add column if not exists wholesale boolean not null default false;
+
+create table if not exists app_settings (
+  id integer primary key default 1 check (id = 1),
+  -- Precio mayorista = precio de venta menos este porcentaje.
+  wholesale_discount numeric(5,2) not null default 0,
+  updated_at_ms bigint
+);
+insert into app_settings (id) values (1) on conflict (id) do nothing;
+
+-- Zonas de venta (San Rafael, General Alvear, Malargüe…); el admin agrega las que hagan falta.
+create table if not exists zones (
+  id text primary key,
+  name text not null,
+  active boolean not null default true,
+  created_at_ms bigint not null
+);
+create table if not exists staff_zones (
+  staff_id text not null references staff(id) on delete cascade,
+  zone_id text not null references zones(id) on delete cascade,
+  primary key (staff_id, zone_id)
+);
+alter table clients add column if not exists zone_id text references zones(id);
+alter table clients add column if not exists dni text;
+-- Cobrador asignado (además del vendedor): el cobrador ve y cobra solo a estos clientes.
+alter table clients add column if not exists collector_id text references staff(id);
+create index if not exists idx_clients_collector on clients (collector_id);
+create index if not exists idx_clients_zone on clients (zone_id);
+
+-- Entregas: una venta queda "a entregar" hasta que Transporte la entrega. Las ventas viejas,
+-- y las que salen enteras de la camioneta del vendedor, ya están entregadas.
+alter table sales add column if not exists delivery_status text not null default 'entregada';
+alter table sales drop constraint if exists sales_delivery_status_check;
+alter table sales add constraint sales_delivery_status_check check (delivery_status in ('a_entregar', 'entregada'));
+alter table sales add column if not exists delivered_at_ms bigint;
+alter table sales add column if not exists delivered_by_name text;
+alter table sales add column if not exists delivery_notes text;
+create index if not exists idx_sales_to_deliver on sales (created_at_ms) where delivery_status = 'a_entregar';
+
+-- Cuánto de cada renglón salió de la camioneta del vendedor (para devolverlo bien si se anula).
+alter table sale_items add column if not exists from_van integer not null default 0;
+
+-- Camioneta de cada vendedor/repartidor. La mercadería que se carga sale del depósito.
+create table if not exists staff_van (
+  staff_id text not null references staff(id),
+  code text not null references catalog_products(code),
+  quantity integer not null default 0,
+  primary key (staff_id, code)
+);
+alter table van_movements drop constraint if exists van_movements_kind_check;
+alter table van_movements add constraint van_movements_kind_check check (kind in ('carga', 'devolucion', 'muestra', 'venta', 'anulacion'));
+
+-- Cobros con echeq y fecha de cobro de cheques/echeqs.
+alter table payments drop constraint if exists payments_method_check;
+alter table payments add constraint payments_method_check check (method in ('efectivo', 'transferencia', 'cheque', 'echeq', 'otro'));
+alter table payments add column if not exists check_due_date date;
+
+-- Teléfono del cliente en el pedido en calle (sale en el remito).
+alter table street_orders add column if not exists client_phone text;
+
+-- Cobro hecho en el momento de la venta (contado, cheque o echeq): si se anula la venta, se anula el cobro.
+alter table payments add column if not exists sale_id text references sales(id) on delete cascade;

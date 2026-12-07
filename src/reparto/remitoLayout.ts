@@ -14,6 +14,9 @@ export interface RemitoData {
   title: string;
   date: number;
   clientName?: string;
+  clientPhone?: string;
+  clientAddress?: string;
+  clientCity?: string;
   rows: RemitoRow[];
   /** Si se pasa, se agrega una fila TOTAL al final de la tabla. */
   total?: number;
@@ -133,8 +136,8 @@ export function remitoHtml(d: RemitoData): string {
       </div>
     </div>
   </div>
-  <div class="line"><label>SEÑOR/ES:</label><div class="f"><b>${esc(d.clientName)}</b></div><label>Tel:</label><div class="f small"></div></div>
-  <div class="line"><label>DOMICILIO:</label><div class="f"></div><label>CIUDAD/LOC.:</label><div class="f small"></div></div>
+  <div class="line"><label>SEÑOR/ES:</label><div class="f"><b>${esc(d.clientName)}</b></div><label>Tel:</label><div class="f small">${esc(d.clientPhone)}</div></div>
+  <div class="line"><label>DOMICILIO:</label><div class="f">${esc(d.clientAddress)}</div><label>CIUDAD/LOC.:</label><div class="f small">${esc(d.clientCity)}</div></div>
   <div class="iva-row">
     <div class="l"><strong>IVA.</strong><div class="checks">${checks}</div></div>
     <div class="r">CUIT.</div>

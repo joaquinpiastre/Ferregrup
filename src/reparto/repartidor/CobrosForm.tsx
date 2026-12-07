@@ -12,6 +12,7 @@ const METHODS: { id: PaymentMethod; label: string }[] = [
   { id: 'efectivo', label: 'Efectivo' },
   { id: 'transferencia', label: 'Transferencia' },
   { id: 'cheque', label: 'Cheque' },
+  { id: 'echeq', label: 'Echeq' },
   { id: 'otro', label: 'Otro' },
 ];
 
@@ -53,6 +54,7 @@ export default function CobrosForm({ session }: Props) {
   const [method, setMethod] = useState<PaymentMethod>('efectivo');
   const [checkNumber, setCheckNumber] = useState('');
   const [bank, setBank] = useState('');
+  const [checkDueDate, setCheckDueDate] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<ReceiptLine[] | null>(null);
@@ -175,8 +177,13 @@ export default function CobrosForm({ session }: Props) {
       }
       items.push({ amount: value, line: {} });
     }
-    if (method === 'cheque' && (!checkNumber.trim() || !bank.trim())) {
-      setError('Completá número de cheque y banco.');
+    const isCheck = method === 'cheque' || method === 'echeq';
+    if (isCheck && (!checkNumber.trim() || !checkDueDate)) {
+      setError(`Completá el número ${method === 'echeq' ? 'del echeq' : 'de cheque'} y la fecha de cobro.`);
+      return;
+    }
+    if (method === 'cheque' && !bank.trim()) {
+      setError('Completá el banco del cheque.');
       return;
     }
     const done: ReceiptLine[] = [];
@@ -189,8 +196,9 @@ export default function CobrosForm({ session }: Props) {
           courierName: courier.name,
           amount: item.amount,
           method,
-          checkNumber: method === 'cheque' ? checkNumber.trim() : undefined,
-          bank: method === 'cheque' ? bank.trim() : undefined,
+          checkNumber: isCheck ? checkNumber.trim() : undefined,
+          bank: isCheck ? bank.trim() || undefined : undefined,
+          checkDueDate: isCheck ? checkDueDate : undefined,
           notes: notes.trim() || undefined,
           installmentId: item.installmentId,
         });
@@ -213,6 +221,7 @@ export default function CobrosForm({ session }: Props) {
     setAmount('');
     setCheckNumber('');
     setBank('');
+    setCheckDueDate('');
     setNotes('');
     setMethod('efectivo');
   }
@@ -353,15 +362,19 @@ export default function CobrosForm({ session }: Props) {
           ))}
         </div>
 
-        {method === 'cheque' && (
+        {(method === 'cheque' || method === 'echeq') && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
             <div>
-              <label>Número de cheque</label>
+              <label>Número {method === 'echeq' ? 'del echeq' : 'de cheque'}</label>
               <input className="input-field" value={checkNumber} onChange={(e) => setCheckNumber(e.target.value)} />
             </div>
             <div>
-              <label>Banco</label>
+              <label>Banco{method === 'echeq' ? ' (opcional)' : ''}</label>
               <input className="input-field" value={bank} onChange={(e) => setBank(e.target.value)} />
+            </div>
+            <div>
+              <label>Fecha de cobro</label>
+              <input className="input-field" type="date" value={checkDueDate} onChange={(e) => setCheckDueDate(e.target.value)} />
             </div>
           </div>
         )}

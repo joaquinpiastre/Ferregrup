@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Send, MapPin, CalendarClock, Map, History, UserCheck, Package, UserCog, Radio, Wallet, Banknote, ShoppingCart, Target, Building2, ScrollText, FileText, BarChart3, Boxes, AlertTriangle, Truck, Sparkles, Bot, ShoppingBag, Store, Settings2, Tag } from 'lucide-react';
+import { Send, MapPin, CalendarClock, Map, History, UserCheck, Package, UserCog, Radio, Wallet, Banknote, ShoppingCart, Target, Building2, ScrollText, FileText, BarChart3, Boxes, AlertTriangle, Truck, Sparkles, Bot, ShoppingBag, Store, Settings2, Tag, PackageCheck, MapPinned } from 'lucide-react';
 import AppSidebar from '../../components/AppSidebar';
 import type { SidebarSection } from '../../components/AppSidebar';
 import { fetchStreetOrders, subscribeNewWebOrders, subscribeStreetOrders } from '../api';
@@ -13,6 +13,8 @@ import ClientesPanel from '../shared/ClientesPanel';
 import CatalogoPanel from '../shared/CatalogoPanel';
 import StockPanel from './StockPanel';
 import CamionetaPanel from './CamionetaPanel';
+import EntregasPanel from './EntregasPanel';
+import ZonasPanel from './ZonasPanel';
 import EquipoPanel from './EquipoPanel';
 import TrackersPanel from './TrackersPanel';
 import CobrosPanel from './CobrosPanel';
@@ -36,7 +38,7 @@ interface Props {
 }
 
 type Section =
-  | 'pedidos' | 'rutas' | 'planificacion' | 'mapa' | 'historial'
+  | 'pedidos' | 'entregas' | 'rutas' | 'planificacion' | 'mapa' | 'historial' | 'zonas'
   | 'clientes' | 'catalogo' | 'stock' | 'camioneta'
   | 'equipo' | 'trackers'
   | 'estadisticas' | 'cobros' | 'atrasados' | 'cuentas' | 'ventas' | 'promos' | 'cotizaciones' | 'objetivos' | 'proveedores'
@@ -51,6 +53,7 @@ const buildSections = (newWebOrders: number): SidebarSection[] => [
     label: 'Operación',
     links: [
       { id: 'pedidos', label: 'Pedidos en calle', icon: Send },
+      { id: 'entregas', label: 'Entregas', icon: PackageCheck },
       { id: 'rutas', label: 'Rutas del día', icon: MapPin },
       { id: 'planificacion', label: 'Planificación', icon: CalendarClock },
       { id: 'mapa', label: 'Mapa en vivo', icon: Map },
@@ -71,7 +74,8 @@ const buildSections = (newWebOrders: number): SidebarSection[] => [
       { id: 'clientes', label: 'Clientes', icon: UserCheck },
       { id: 'catalogo', label: 'Catálogo', icon: Package },
       { id: 'stock', label: 'Stock', icon: Boxes },
-      { id: 'camioneta', label: 'Camioneta', icon: Truck },
+      { id: 'camioneta', label: 'Camionetas', icon: Truck },
+      { id: 'zonas', label: 'Zonas', icon: MapPinned },
     ],
   },
   {
@@ -83,7 +87,7 @@ const buildSections = (newWebOrders: number): SidebarSection[] => [
       { id: 'atrasados', label: 'Atrasados', icon: AlertTriangle },
       { id: 'ventas', label: 'Ventas', icon: ShoppingCart },
       { id: 'promos', label: 'Promos', icon: Tag },
-      { id: 'cotizaciones', label: 'Cotizaciones', icon: FileText },
+      { id: 'cotizaciones', label: 'Presupuestos', icon: FileText },
       { id: 'objetivos', label: 'Objetivos', icon: Target },
       { id: 'proveedores', label: 'Proveedores', icon: Building2 },
     ],
@@ -151,6 +155,8 @@ export default function AdminShell({ session, onLogout }: Props) {
           {section === 'pedidos' && (pedidosTab === 'activos'
             ? <PedidosCalleActivos session={session} orders={orders} onOrderChanged={refreshOrders} />
             : <PedidosCalleHistorial orders={orders} />)}
+          {section === 'entregas' && <EntregasPanel token={session.token} />}
+          {section === 'zonas' && <ZonasPanel token={session.token} />}
           {section === 'rutas' && <RutasPanel token={session.token} />}
           {section === 'planificacion' && <PlanificacionPanel token={session.token} />}
           {section === 'mapa' && <MapaVivo token={session.token} />}

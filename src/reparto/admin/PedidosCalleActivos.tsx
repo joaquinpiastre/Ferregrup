@@ -69,7 +69,7 @@ export default function PedidosCalleActivos({ session, orders, onOrderChanged }:
                 <div style={{ fontSize: 12, color: '#666' }}>{fmtDate(o.createdAt)}</div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <span className="badge badge-green">{o.courierName}</span>
-                  {o.clientName && <span className="badge badge-blue">{o.clientName}</span>}
+                  {o.clientName && <span className="badge badge-blue">{o.clientName}{o.clientPhone ? ` · ${o.clientPhone}` : ""}</span>}
                 </div>
               </div>
 

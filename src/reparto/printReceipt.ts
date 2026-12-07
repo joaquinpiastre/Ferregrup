@@ -6,6 +6,7 @@ const METHOD_LABEL: Record<PaymentMethod, string> = {
   efectivo: 'Efectivo',
   transferencia: 'Transferencia',
   cheque: 'Cheque',
+  echeq: 'Echeq',
   otro: 'Otro',
 };
 

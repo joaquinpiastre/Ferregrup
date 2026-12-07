@@ -9,6 +9,8 @@ function ticketHtml(order: StreetOrder): string {
     title: 'REMITO',
     date: order.createdAt,
     clientName: order.clientName,
+    clientPhone: order.clientPhone,
+    clientAddress: order.streetLabel,
     rows: order.items.map((it) => ({
       code: it.code,
       detail: `${it.quantity} x ${it.description} (${money(it.unitPrice)} c/u)`,

@@ -41,6 +41,10 @@ import type {
   VanMovementKind,
   Promo,
   PromoInput,
+  Zone,
+  VanSummary,
+  Delivery,
+  DeliveryStatus,
   WebCategory,
   WebOrder,
   WebOrderStatus,
@@ -189,8 +193,13 @@ export async function updateClient(token: string, id: string, patch: Partial<Omi
 }
 
 /** Solo admin: asigna varios clientes a un repartidor/vendedor (null = sin asignar). */
-export async function assignClients(token: string, clientIds: string[], sellerId: string | null): Promise<{ updated: number }> {
-  return request('/clients/assign', { method: 'POST', body: JSON.stringify({ clientIds, sellerId }) }, token);
+export async function assignClients(
+  token: string,
+  clientIds: string[],
+  sellerId: string | null,
+  field: 'seller' | 'collector' | 'zone' = 'seller'
+): Promise<{ updated: number }> {
+  return request('/clients/assign', { method: 'POST', body: JSON.stringify({ clientIds, sellerId, field }) }, token);
 }
 
 export async function deleteClient(token: string, id: string): Promise<void> {
@@ -325,13 +334,20 @@ export async function deletePayment(token: string, id: string): Promise<void> {
 
 // ─── Camioneta ──────────────────────────────────────────────────────────────
 
-export async function fetchVan(token: string): Promise<{ items: VanItem[]; movements: VanMovement[] }> {
-  return request('/van', {}, token);
+/** La camioneta de una persona (el admin elige de quién; el resto ve la suya). */
+export async function fetchVan(token: string, staffId?: string): Promise<{ items: VanItem[]; movements: VanMovement[] }> {
+  return request(staffId ? `/van?staffId=${encodeURIComponent(staffId)}` : '/van', {}, token);
+}
+
+/** Solo admin: todas las camionetas con lo que llevan. */
+export async function fetchVans(token: string): Promise<VanSummary[]> {
+  const { vans } = await request<{ vans: VanSummary[] }>('/vans', {}, token);
+  return vans;
 }
 
 export async function moveVanStock(
   token: string,
-  move: { code: string; quantity: number; kind: VanMovementKind; courierId?: string; notes?: string }
+  move: { code: string; quantity: number; kind: Exclude<VanMovementKind, 'venta' | 'anulacion'>; courierId: string; notes?: string }
 ): Promise<void> {
   await request('/van/move', { method: 'POST', body: JSON.stringify(move) }, token);
 }
@@ -343,12 +359,58 @@ export async function fetchTeam(token: string): Promise<TeamMember[]> {
   return data.staff;
 }
 
-export async function createTeamMember(token: string, member: { id: string; name: string; pin: string; role: StaffRole }): Promise<void> {
+export async function createTeamMember(token: string, member: { id: string; name: string; pin: string; role: StaffRole; wholesale?: boolean }): Promise<void> {
   await request('/team', { method: 'POST', body: JSON.stringify(member) }, token);
 }
 
-export async function updateTeamMember(token: string, id: string, patch: { name?: string; pin?: string; active?: boolean; role?: StaffRole }): Promise<void> {
+export async function updateTeamMember(
+  token: string,
+  id: string,
+  patch: { name?: string; pin?: string; active?: boolean; role?: StaffRole; wholesale?: boolean }
+): Promise<void> {
   await request(`/team/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }, token);
+}
+
+export async function setStaffZones(token: string, id: string, zoneIds: string[]): Promise<void> {
+  await request(`/team/${encodeURIComponent(id)}/zones`, { method: 'PUT', body: JSON.stringify({ zoneIds }) }, token);
+}
+
+// ─── Zonas y ajustes generales ──────────────────────────────────────────────
+
+export async function fetchZones(token: string): Promise<{ zones: Zone[]; mine: string[] }> {
+  return request('/zones', {}, token);
+}
+
+export async function createZone(token: string, name: string): Promise<Zone> {
+  const { zone } = await request<{ zone: Zone }>('/zones', { method: 'POST', body: JSON.stringify({ name }) }, token);
+  return zone;
+}
+
+export async function updateZone(token: string, id: string, patch: { name?: string; active?: boolean }): Promise<void> {
+  await request(`/zones/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }, token);
+}
+
+export async function fetchAppSettings(token: string): Promise<{ wholesaleDiscount: number }> {
+  return request('/app-settings', {}, token);
+}
+
+export async function saveAppSettings(token: string, settings: { wholesaleDiscount: number }): Promise<void> {
+  await request('/app-settings', { method: 'PUT', body: JSON.stringify(settings) }, token);
+}
+
+// ─── Entregas ───────────────────────────────────────────────────────────────
+
+export async function fetchDeliveries(token: string, status: DeliveryStatus = 'a_entregar'): Promise<Delivery[]> {
+  const { deliveries } = await request<{ deliveries: Delivery[] }>(`/deliveries?status=${status}`, {}, token);
+  return deliveries;
+}
+
+export function subscribeDeliveries(token: string, status: DeliveryStatus, onChange: (d: Delivery[]) => void, onError?: (e: unknown) => void): () => void {
+  return poll(() => fetchDeliveries(token, status), onChange, onError);
+}
+
+export async function setDeliveryStatus(token: string, saleId: string, status: DeliveryStatus, notes?: string): Promise<void> {
+  await request(`/deliveries/${encodeURIComponent(saleId)}`, { method: 'PATCH', body: JSON.stringify({ status, notes }) }, token);
 }
 
 // ─── Trackers GPS físicos ───────────────────────────────────────────────────
@@ -470,7 +532,11 @@ export async function createSale(
     courierName: string;
     description?: string;
     items: StreetOrderItem[];
-    installments?: { count: number; firstDueDate: string; frequency: 'semanal' | 'mensual' };
+    installments?: { count: number; firstDueDate: string; frequency: 'semanal' | 'quincenal' | 'mensual' };
+    /** El cliente ya se lo llevó: no pasa por Transporte. */
+    delivered?: boolean;
+    /** Cobro en el momento (sin cuotas). */
+    payment?: { method: PaymentMethod; amount: number; checkNumber?: string; bank?: string; checkDueDate?: string };
   }
 ): Promise<void> {
   await request('/sales', { method: 'POST', body: JSON.stringify(sale) }, token);

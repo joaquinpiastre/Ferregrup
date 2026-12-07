@@ -22,6 +22,7 @@ const METHOD_LABEL: Record<PaymentMethod, string> = {
   efectivo: 'Efectivo',
   transferencia: 'Transferencia',
   cheque: 'Cheque',
+  echeq: 'Echeq',
   otro: 'Otro',
 };
 
@@ -29,6 +30,7 @@ const METHOD_ICON: Record<PaymentMethod, typeof Banknote> = {
   efectivo: Banknote,
   transferencia: Landmark,
   cheque: FileText,
+  echeq: FileText,
   otro: HelpCircle,
 };
 
@@ -106,8 +108,8 @@ export default function CobrosPanel({ session }: Props) {
       await updatePayment(token, editing.id, {
         amount,
         method: editMethod,
-        checkNumber: editMethod === 'cheque' ? editCheck.trim() : null,
-        bank: editMethod === 'cheque' ? editBank.trim() : null,
+        checkNumber: editMethod === 'cheque' || editMethod === 'echeq' ? editCheck.trim() : null,
+        bank: editMethod === 'cheque' || editMethod === 'echeq' ? editBank.trim() || null : null,
         notes: editNotes.trim() || null,
       });
       setEditing(null);
@@ -179,7 +181,7 @@ export default function CobrosPanel({ session }: Props) {
                 <div style={{ flex: 1 }}>
                   <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{p.clientName}</div>
                   <div style={{ color: '#888', fontSize: 12 }}>
-                    {p.courierName} · {METHOD_LABEL[p.method]}{p.method === 'cheque' && p.checkNumber ? ` #${p.checkNumber} (${p.bank})` : ''} · {fmtDate(p.createdAt)}
+                    {p.courierName} · {METHOD_LABEL[p.method]}{(p.method === 'cheque' || p.method === 'echeq') && p.checkNumber ? ` #${p.checkNumber}${p.bank ? ` (${p.bank})` : ''}` : ''}{p.checkDueDate ? ` · se cobra el ${p.checkDueDate.split('-').reverse().join('/')}` : ''}{p.saleId ? ' · cobrado al vender' : ''} · {fmtDate(p.createdAt)}
                   </div>
                   {p.notes && <div style={{ color: '#666', fontSize: 12, marginTop: 2 }}>{p.notes}</div>}
                 </div>
@@ -227,7 +229,7 @@ export default function CobrosPanel({ session }: Props) {
               ))}
             </div>
 
-            {editMethod === 'cheque' && (
+            {(editMethod === 'cheque' || editMethod === 'echeq') && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
                 <div>
                   <label>Número de cheque</label>

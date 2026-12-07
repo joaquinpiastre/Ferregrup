@@ -14,10 +14,12 @@ paymentsRouter.get('/payments', requireAuth, async (req, res) => {
     ownOnly
       ? `select id, client_id as "clientId", client_name as "clientName", courier_id as "courierId",
            courier_name as "courierName", amount, method, check_number as "checkNumber", bank, notes,
+           to_char(check_due_date, 'YYYY-MM-DD') as "checkDueDate", sale_id as "saleId",
            installment_id as "installmentId", created_at_ms as "createdAt"
          from payments where courier_id = $1 order by created_at_ms desc limit 200`
       : `select id, client_id as "clientId", client_name as "clientName", courier_id as "courierId",
            courier_name as "courierName", amount, method, check_number as "checkNumber", bank, notes,
+           to_char(check_due_date, 'YYYY-MM-DD') as "checkDueDate", sale_id as "saleId",
            installment_id as "installmentId", created_at_ms as "createdAt"
          from payments order by created_at_ms desc limit 300`,
     ownOnly ? [req.user!.sub] : []
@@ -31,14 +33,15 @@ const paymentSchema = z.object({
   courierId: z.string().min(1),
   courierName: z.string().min(1),
   amount: z.number().positive(),
-  method: z.enum(['efectivo', 'transferencia', 'cheque', 'otro']),
+  method: z.enum(['efectivo', 'transferencia', 'cheque', 'echeq', 'otro']),
   checkNumber: z.string().optional(),
+  checkDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   bank: z.string().optional(),
   notes: z.string().optional(),
   installmentId: z.string().optional(),
 });
 
-paymentsRouter.post('/payments', requireAuth, async (req, res) => {
+paymentsRouter.post('/payments', requireAuth, requireRole('admin', 'repartidor', 'vendedor', 'cobrador'), async (req, res) => {
   const parsed = paymentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Datos inválidos.' });
@@ -86,9 +89,9 @@ paymentsRouter.post('/payments', requireAuth, async (req, res) => {
 
   const id = `pay-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   await pool.query(
-    `insert into payments (id, client_id, client_name, courier_id, courier_name, amount, method, check_number, bank, notes, installment_id, created_at_ms)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-    [id, p.clientId ?? null, p.clientName, p.courierId, p.courierName, p.amount, p.method, p.checkNumber ?? null, p.bank ?? null, p.notes ?? null, p.installmentId ?? null, Date.now()]
+    `insert into payments (id, client_id, client_name, courier_id, courier_name, amount, method, check_number, bank, notes, installment_id, created_at_ms, check_due_date)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [id, p.clientId ?? null, p.clientName, p.courierId, p.courierName, p.amount, p.method, p.checkNumber ?? null, p.bank ?? null, p.notes ?? null, p.installmentId ?? null, Date.now(), p.checkDueDate ?? null]
   );
   collectionsChanged();
   await logActivity(
@@ -102,7 +105,7 @@ paymentsRouter.post('/payments', requireAuth, async (req, res) => {
 // Correcciones (solo admin): un repartidor cargó mal un monto o una cuota de más.
 const paymentPatchSchema = z.object({
   amount: z.number().positive().optional(),
-  method: z.enum(['efectivo', 'transferencia', 'cheque', 'otro']).optional(),
+  method: z.enum(['efectivo', 'transferencia', 'cheque', 'echeq', 'otro']).optional(),
   checkNumber: z.string().nullable().optional(),
   bank: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
@@ -119,7 +122,7 @@ paymentsRouter.patch('/payments/:id', requireAuth, requireRole('admin'), async (
     `update payments set
        amount = coalesce($2, amount),
        method = coalesce($3, method),
-       check_number = case when $3::text is null then check_number when $3 = 'cheque' then $4 else null end,
+       check_number = case when $3::text is null then check_number when $3 in ('cheque', 'echeq') then $4 else null end,
        bank = case when $3::text is null then bank when $3 = 'cheque' then $5 else null end,
        notes = case when $6::boolean then $7 else notes end
      where id = $1

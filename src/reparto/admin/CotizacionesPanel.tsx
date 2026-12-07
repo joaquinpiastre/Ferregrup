@@ -96,8 +96,9 @@ export default function CotizacionesPanel({ token }: Props) {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
-        <button className="btn-primary" onClick={openAdd}><Plus size={14} /> Nueva cotización</button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+        <span style={{ color: '#888', fontSize: 13 }}>Los presupuestos no descuentan stock ni suman a la cuenta corriente: sirven para pasarle precios al cliente.</span>
+        <button className="btn-primary" onClick={openAdd}><Plus size={14} /> Nuevo presupuesto</button>
       </div>
 
       {showForm && (

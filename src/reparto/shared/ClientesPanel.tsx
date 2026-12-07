@@ -1,47 +1,65 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Edit2, Trash2, Building2, User, UserRound, Users } from 'lucide-react';
-import { assignClients, createClient, deleteClient, fetchClientAccounts, fetchClients, fetchStaffList, subscribeClients, updateClient } from '../api';
-import type { ClientAccount, FieldClient, FieldClientType, Staff } from '../types';
+import { Plus, Search, Edit2, Trash2, Building2, User, UserRound, Users, MapPin, Wallet, IdCard } from 'lucide-react';
+import { assignClients, createClient, deleteClient, fetchClientAccounts, fetchClients, fetchStaffList, fetchZones, subscribeClients, updateClient } from '../api';
+import type { ClientAccount, FieldClient, FieldClientType, Staff, Zone } from '../types';
 
 interface Props {
   token: string;
   canDelete: boolean;
   /**
-   * Usuario actual cuando es repartidor/vendedor: el servidor le manda solo sus clientes y los que
+   * Usuario actual cuando es repartidor/vendedor/cobrador: el servidor le manda solo sus clientes y los que
    * crea quedan asignados a él. Sin esto (admin) se ven todos y se asignan.
    */
   mineId?: string;
+  /** Solo mirar (cobrador): sin alta ni edición. */
+  readOnly?: boolean;
 }
 
 const PAGE = 100;
 
 type Filter = 'todos' | FieldClientType;
+type BulkField = 'seller' | 'collector' | 'zone';
 
-const emptyForm = () => ({ name: '', address: '', phone: '', notes: '', type: 'cliente' as FieldClientType, sellerId: '' });
+const emptyForm = () => ({
+  name: '',
+  address: '',
+  phone: '',
+  dni: '',
+  notes: '',
+  type: 'cliente' as FieldClientType,
+  sellerId: '',
+  collectorId: '',
+  zoneId: '',
+});
 const fmt = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n);
 
-export default function ClientesPanel({ token, canDelete, mineId }: Props) {
+export default function ClientesPanel({ token, canDelete, mineId, readOnly = false }: Props) {
   const isAdmin = !mineId;
   const [clients, setClients] = useState<FieldClient[]>([]);
   const [balances, setBalances] = useState<Map<string, number>>(new Map());
   const [staff, setStaff] = useState<Staff[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
   // Admin: 'todos', 'sin' (sin asignar) o el id de un repartidor/vendedor.
   const [sellerFilter, setSellerFilter] = useState<string>('todos');
+  // 'todas', 'sin' (sin zona) o el id de una zona.
+  const [zoneFilter, setZoneFilter] = useState<string>('todas');
   const [filter, setFilter] = useState<Filter>('todos');
   const [search, setSearch] = useState('');
-  const filterKey = `${search}|${filter}|${sellerFilter}`;
+  const filterKey = `${search}|${filter}|${sellerFilter}|${zoneFilter}`;
   const [page, setPage] = useState({ key: filterKey, size: PAGE });
   const limit = page.key === filterKey ? page.size : PAGE;
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<FieldClient | null>(null);
   const [form, setForm] = useState(emptyForm());
   const [error, setError] = useState('');
+  const [bulkField, setBulkField] = useState<BulkField>('seller');
   const [bulkTo, setBulkTo] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
 
   useEffect(() => subscribeClients(token, setClients), [token]);
   useEffect(() => {
     if (isAdmin) fetchStaffList(token).then(setStaff).catch(() => {});
+    fetchZones(token).then((r) => setZones(r.zones)).catch(() => {});
   }, [token, isAdmin]);
 
   useEffect(() => {
@@ -58,11 +76,13 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
     fetchClients(token).then(setClients).catch(() => {});
   }
 
-  // A quién se pueden asignar: repartidores y vendedores activos.
+  // A quién se pueden asignar: repartidores y vendedores activos; cobradores aparte.
   const assignable = useMemo(
     () => staff.filter((s) => s.role === 'repartidor' || s.role === 'vendedor').sort((a, b) => a.name.localeCompare(b.name, 'es')),
     [staff]
   );
+  const collectors = useMemo(() => staff.filter((s) => s.role === 'cobrador').sort((a, b) => a.name.localeCompare(b.name, 'es')), [staff]);
+  const activeZones = useMemo(() => zones.filter((z) => z.active).sort((a, b) => a.name.localeCompare(b.name, 'es')), [zones]);
   const sellers = useMemo(() => {
     const map = new Map<string, { id: string; name: string; count: number }>();
     for (const c of clients) {
@@ -74,29 +94,58 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [clients]);
   const unassigned = useMemo(() => clients.filter((c) => !c.sellerId).length, [clients]);
+  const zoneCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of clients) m.set(c.zoneId ?? '', (m.get(c.zoneId ?? '') ?? 0) + 1);
+    return m;
+  }, [clients]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '');
     return clients
       .filter((c) => filter === 'todos' || c.type === filter)
       .filter((c) => !isAdmin || sellerFilter === 'todos' || (sellerFilter === 'sin' ? !c.sellerId : c.sellerId === sellerFilter))
-      .filter((c) => !q || c.name.toLowerCase().includes(q) || c.address.toLowerCase().includes(q) || (c.phone ?? '').includes(q) || (c.notes ?? '').toLowerCase().includes(q))
+      .filter((c) => zoneFilter === 'todas' || (zoneFilter === 'sin' ? !c.zoneId : c.zoneId === zoneFilter))
+      .filter(
+        (c) =>
+          !q ||
+          c.name.toLowerCase().includes(q) ||
+          c.address.toLowerCase().includes(q) ||
+          (c.phone ?? '').includes(q) ||
+          (qDigits !== '' && (c.dni ?? '').replace(/\D/g, '').includes(qDigits)) ||
+          (c.notes ?? '').toLowerCase().includes(q)
+      )
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [clients, filter, search, sellerFilter, isAdmin]);
+  }, [clients, filter, search, sellerFilter, zoneFilter, isAdmin]);
 
   const visible = filtered.slice(0, limit);
-  const listFiltered = isAdmin && (sellerFilter !== 'todos' || search.trim() !== '' || filter !== 'todos');
+  const listFiltered = isAdmin && (sellerFilter !== 'todos' || zoneFilter !== 'todas' || search.trim() !== '' || filter !== 'todos');
 
   function openAdd() {
     setEditing(null);
-    setForm({ ...emptyForm(), sellerId: isAdmin && sellerFilter !== 'todos' && sellerFilter !== 'sin' ? sellerFilter : '' });
+    setForm({
+      ...emptyForm(),
+      sellerId: isAdmin && sellerFilter !== 'todos' && sellerFilter !== 'sin' ? sellerFilter : '',
+      zoneId: zoneFilter !== 'todas' && zoneFilter !== 'sin' ? zoneFilter : '',
+    });
     setShowForm(true);
     setError('');
   }
 
   function openEdit(c: FieldClient) {
     setEditing(c);
-    setForm({ name: c.name, address: c.address, phone: c.phone ?? '', notes: c.notes ?? '', type: c.type, sellerId: c.sellerId ?? '' });
+    setForm({
+      name: c.name,
+      address: c.address,
+      phone: c.phone ?? '',
+      dni: c.dni ?? '',
+      notes: c.notes ?? '',
+      type: c.type,
+      sellerId: c.sellerId ?? '',
+      collectorId: c.collectorId ?? '',
+      zoneId: c.zoneId ?? '',
+    });
     setShowForm(true);
     setError('');
   }
@@ -106,15 +155,18 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
       setError('Nombre y dirección son obligatorios.');
       return;
     }
-    const { sellerId, ...data } = form;
-    // Solo el admin asigna; a un vendedor el servidor le asigna siempre sus propios clientes.
-    const assignment = isAdmin ? { sellerId: sellerId || null } : {};
+    const { sellerId, collectorId, zoneId, dni, ...data } = form;
+    // Solo el admin asigna vendedor y cobrador; a un vendedor el servidor le asigna siempre sus propios clientes.
+    const assignment = isAdmin ? { sellerId: sellerId || null, collectorId: collectorId || null } : {};
+    // Un vendedor que crea un cliente sin elegir zona: el servidor le pone la suya.
+    const zone = zoneId ? { zoneId } : editing || isAdmin ? { zoneId: null } : {};
+    const payload = { ...data, dni: dni.trim() || null, ...zone, ...assignment };
     try {
       if (editing) {
-        await updateClient(token, editing.id, { ...data, ...assignment });
+        await updateClient(token, editing.id, payload);
       } else {
         const id = `cl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        await createClient(token, { id, ...data, ...assignment });
+        await createClient(token, { id, ...payload });
       }
       setShowForm(false);
       refresh();
@@ -129,13 +181,22 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
     refresh();
   }
 
+  const bulkOptions =
+    bulkField === 'seller'
+      ? assignable.map((s) => ({ id: s.id, name: s.name }))
+      : bulkField === 'collector'
+        ? collectors.map((s) => ({ id: s.id, name: s.name }))
+        : activeZones.map((z) => ({ id: z.id, name: z.name }));
+  const BULK_NONE: Record<BulkField, string> = { seller: 'Nadie (sin asignar)', collector: 'Sin cobrador', zone: 'Sin zona' };
+  const BULK_WHAT: Record<BulkField, string> = { seller: 'vendedor/repartidor', collector: 'cobrador', zone: 'zona' };
+
   async function bulkAssign() {
     if (bulkTo === null) return;
-    const target = bulkTo === '' ? 'nadie (sin asignar)' : assignable.find((s) => s.id === bulkTo)?.name ?? bulkTo;
-    if (!confirm(`¿Asignar los ${filtered.length} clientes de esta lista a ${target}?`)) return;
+    const target = bulkTo === '' ? BULK_NONE[bulkField].toLowerCase() : bulkOptions.find((s) => s.id === bulkTo)?.name ?? bulkTo;
+    if (!confirm(`¿Poner ${BULK_WHAT[bulkField]} "${target}" a los ${filtered.length} clientes de esta lista?`)) return;
     try {
-      const r = await assignClients(token, filtered.map((c) => c.id), bulkTo || null);
-      setNotice(`Listo: ${r.updated} clientes asignados a ${target}.`);
+      const r = await assignClients(token, filtered.map((c) => c.id), bulkTo || null, bulkField);
+      setNotice(`Listo: ${r.updated} clientes con ${BULK_WHAT[bulkField]} "${target}".`);
       setBulkTo(null);
       refresh();
     } catch (e) {
@@ -147,7 +208,9 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
     <div>
       {!isAdmin && (
         <p style={{ color: '#888', fontSize: 13, margin: '0 0 12px' }}>
-          Ves solo los clientes asignados a vos ({clients.length}). Los que cargues quedan a tu nombre; si atendés a un cliente que no aparece, pedile al administrador que te lo asigne.
+          {readOnly
+            ? `Ves los clientes que tenés para cobrar (${clients.length}).`
+            : `Ves solo los clientes asignados a vos (${clients.length}). Los que cargues quedan a tu nombre; si atendés a un cliente que no aparece, pedile al administrador que te lo asigne.`}
         </p>
       )}
       <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
@@ -162,24 +225,36 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
             <option value="sin">Sin asignar ({unassigned})</option>
           </select>
         )}
+        {zones.length > 0 && (
+          <select className="input-field" style={{ width: 'auto', flex: '0 1 190px' }} value={zoneFilter} onChange={(e) => setZoneFilter(e.target.value)} aria-label="Zona">
+            <option value="todas">Todas las zonas</option>
+            {activeZones.map((z) => <option key={z.id} value={z.id}>{z.name} ({zoneCounts.get(z.id) ?? 0})</option>)}
+            <option value="sin">Sin zona ({zoneCounts.get('') ?? 0})</option>
+          </select>
+        )}
         <select className="input-field" style={{ width: 160 }} value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
           <option value="todos">Todos ({clients.length})</option>
           <option value="cliente">Clientes ({clients.filter((c) => c.type === 'cliente').length})</option>
           <option value="taller">Talleres ({clients.filter((c) => c.type === 'taller').length})</option>
         </select>
-        <button className="btn-primary" onClick={openAdd}><Plus size={14} /> Nuevo</button>
+        {!readOnly && <button className="btn-primary" onClick={openAdd}><Plus size={14} /> Nuevo</button>}
       </div>
 
       {isAdmin && listFiltered && filtered.length > 0 && (
         <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 12, marginBottom: 14 }}>
           <Users size={16} color="#FE4806" />
-          <span style={{ fontSize: 13, color: '#bbb', flex: '1 1 220px' }}>Asignar los {filtered.length} clientes de esta lista a:</span>
+          <span style={{ fontSize: 13, color: '#bbb' }}>A los {filtered.length} clientes de esta lista ponerles</span>
+          <select className="input-field" style={{ width: 'auto' }} value={bulkField} onChange={(e) => { setBulkField(e.target.value as BulkField); setBulkTo(null); }}>
+            <option value="seller">vendedor / repartidor</option>
+            <option value="collector">cobrador</option>
+            <option value="zone">zona</option>
+          </select>
           <select className="input-field" style={{ width: 'auto', minWidth: 200 }} value={bulkTo ?? 'x'} onChange={(e) => setBulkTo(e.target.value === 'x' ? null : e.target.value)}>
             <option value="x">Elegir…</option>
-            {assignable.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            <option value="">Nadie (sin asignar)</option>
+            {bulkOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <option value="">{BULK_NONE[bulkField]}</option>
           </select>
-          <button className="btn-primary" style={{ padding: '7px 14px' }} disabled={bulkTo === null} onClick={bulkAssign}>Asignar</button>
+          <button className="btn-primary" style={{ padding: '7px 14px' }} disabled={bulkTo === null} onClick={bulkAssign}>Aplicar</button>
         </div>
       )}
       {notice && <div style={{ color: '#4ade80', fontSize: 13, marginBottom: 12 }}>{notice}</div>}
@@ -200,20 +275,46 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
               <input className="input-field" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </div>
             <div>
+              <label>DNI / CUIT</label>
+              <input className="input-field" inputMode="numeric" maxLength={20} value={form.dni} onChange={(e) => setForm({ ...form, dni: e.target.value })} />
+            </div>
+            <div>
               <label>Tipo</label>
               <select className="input-field" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as FieldClientType })}>
                 <option value="cliente">Cliente</option>
                 <option value="taller">Taller</option>
               </select>
             </div>
+            <div>
+              <label>Zona de venta</label>
+              <select className="input-field" value={form.zoneId} onChange={(e) => setForm({ ...form, zoneId: e.target.value })}>
+                <option value="">{isAdmin || editing ? 'Sin zona' : 'La mía (automática)'}</option>
+                {activeZones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                {editing?.zoneId && !activeZones.some((z) => z.id === editing.zoneId) && (
+                  <option value={editing.zoneId}>{editing.zoneName ?? editing.zoneId}</option>
+                )}
+              </select>
+            </div>
             {isAdmin && (
-              <div style={{ gridColumn: '1 / -1' }}>
+              <div>
                 <label>Asignado a (repartidor o vendedor)</label>
                 <select className="input-field" value={form.sellerId} onChange={(e) => setForm({ ...form, sellerId: e.target.value })}>
                   <option value="">Sin asignar (solo lo ve el administrador)</option>
                   {assignable.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.role === 'vendedor' ? 'vendedor' : 'repartidor'})</option>)}
                   {editing?.sellerId && !assignable.some((s) => s.id === editing.sellerId) && (
                     <option value={editing.sellerId}>{editing.sellerName ?? editing.sellerId} (desactivado)</option>
+                  )}
+                </select>
+              </div>
+            )}
+            {isAdmin && (
+              <div>
+                <label>Cobrador</label>
+                <select className="input-field" value={form.collectorId} onChange={(e) => setForm({ ...form, collectorId: e.target.value })}>
+                  <option value="">Sin cobrador</option>
+                  {collectors.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {editing?.collectorId && !collectors.some((s) => s.id === editing.collectorId) && (
+                    <option value={editing.collectorId}>{editing.collectorName ?? editing.collectorId} (desactivado)</option>
                   )}
                 </select>
               </div>
@@ -242,11 +343,18 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
                 <div style={{ minWidth: 0 }}>
                   <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{c.name}</div>
                   <div style={{ color: '#888', fontSize: 12 }}>{c.address}{c.phone ? ` · ${c.phone}` : ''}</div>
-                  {isAdmin && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, marginTop: 2, color: c.sellerId ? '#FE4806' : '#777' }}>
-                      <UserRound size={12} /> {c.sellerId ? `Asignado a ${c.sellerName ?? c.sellerId}` : 'Sin asignar'}
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 12, marginTop: 2 }}>
+                    {c.dni && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#bbb' }}><IdCard size={12} /> {c.dni}</span>}
+                    {c.zoneName && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#a78bfa' }}><MapPin size={12} /> {c.zoneName}</span>}
+                    {isAdmin && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: c.sellerId ? '#FE4806' : '#777' }}>
+                        <UserRound size={12} /> {c.sellerId ? `Asignado a ${c.sellerName ?? c.sellerId}` : 'Sin asignar'}
+                      </span>
+                    )}
+                    {isAdmin && c.collectorId && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#4ade80' }}><Wallet size={12} /> Cobra {c.collectorName ?? c.collectorId}</span>
+                    )}
+                  </div>
                   {c.notes && <div style={{ color: '#666', fontSize: 12, marginTop: 2 }}>{c.notes}</div>}
                 </div>
               </div>
@@ -259,12 +367,14 @@ export default function ClientesPanel({ token, canDelete, mineId }: Props) {
                     <div style={{ fontSize: 10, color: '#666' }}>{balances.get(c.id)! > 0 ? 'debe' : balances.get(c.id)! < 0 ? 'a favor' : 'al día'}</div>
                   </div>
                 )}
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <button className="btn-secondary" style={{ padding: '4px 8px' }} onClick={() => openEdit(c)}><Edit2 size={13} /></button>
-                  {canDelete && (
-                    <button className="btn-danger" style={{ padding: '4px 8px' }} onClick={() => remove(c)}><Trash2 size={13} /></button>
-                  )}
-                </div>
+                {!readOnly && (
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button className="btn-secondary" style={{ padding: '4px 8px' }} onClick={() => openEdit(c)}><Edit2 size={13} /></button>
+                    {canDelete && (
+                      <button className="btn-danger" style={{ padding: '4px 8px' }} onClick={() => remove(c)}><Trash2 size={13} /></button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ))}

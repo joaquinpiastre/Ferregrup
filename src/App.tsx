@@ -11,6 +11,8 @@ const LoginScreen = lazy(() => import('./reparto/LoginScreen'));
 const AdminShell = lazy(() => import('./reparto/admin/AdminShell'));
 const RepartidorShell = lazy(() => import('./reparto/repartidor/RepartidorShell'));
 const VendedorShell = lazy(() => import('./reparto/vendedor/VendedorShell'));
+const CobradorShell = lazy(() => import('./reparto/cobrador/CobradorShell'));
+const TransporteShell = lazy(() => import('./reparto/transporte/TransporteShell'));
 
 // El sitio público es la tienda online y el sistema de gestión vive en /panel. Quien ya tiene la
 // sesión del panel abierta y abre la raíz va directo al panel (así los repartidores siguen entrando
@@ -74,5 +76,7 @@ function Panel({ session, setSession }: { session: Session | null; setSession: (
 
   if (session.staff.role === 'admin') return <AdminShell session={session} onLogout={handleLogout} />;
   if (session.staff.role === 'vendedor') return <VendedorShell session={session} onLogout={handleLogout} />;
+  if (session.staff.role === 'cobrador') return <CobradorShell session={session} onLogout={handleLogout} />;
+  if (session.staff.role === 'transporte') return <TransporteShell session={session} onLogout={handleLogout} />;
   return <RepartidorShell session={session} onLogout={handleLogout} />;
 }

@@ -5,7 +5,16 @@ import { createSale, deleteSale, fetchCatalog, fetchPromos, fetchStaffList, subs
 import { downloadSaleDocPdf, printSaleDoc } from '../printSaleDoc';
 import ProductItemPicker from '../shared/ProductItemPicker';
 import InstallmentsList from '../shared/InstallmentsList';
-import type { CatalogProduct, FieldClient, Promo, Sale, Staff, StreetOrderItem } from '../types';
+import type { CatalogProduct, FieldClient, PaymentMethod, Promo, Sale, Staff, StreetOrderItem } from '../types';
+
+const PAY_METHODS: { id: PaymentMethod; label: string }[] = [
+  { id: 'efectivo', label: 'Efectivo' },
+  { id: 'transferencia', label: 'Transferencia' },
+  { id: 'cheque', label: 'Cheque' },
+  { id: 'echeq', label: 'Echeq' },
+];
+const FREQ_LABEL = { semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual' } as const;
+const FREQ_UNIT = { semanal: 'semana', quincenal: 'quincena', mensual: 'mes' } as const;
 
 interface Props {
   token: string;
@@ -38,7 +47,16 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
   const [useInstallments, setUseInstallments] = useState(false);
   const [installmentsCount, setInstallmentsCount] = useState('12');
   const [firstDueDate, setFirstDueDate] = useState(today());
-  const [frequency, setFrequency] = useState<'semanal' | 'mensual'>('semanal');
+  const [frequency, setFrequency] = useState<'semanal' | 'quincenal' | 'mensual'>('semanal');
+  // El cliente ya se lo llevó (no pasa por Transporte).
+  const [delivered, setDelivered] = useState(false);
+  // Cobro en el momento (solo sin cuotas).
+  const [payNow, setPayNow] = useState(false);
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('efectivo');
+  const [payAmount, setPayAmount] = useState('');
+  const [payCheck, setPayCheck] = useState('');
+  const [payBank, setPayBank] = useState('');
+  const [payDue, setPayDue] = useState('');
   const [error, setError] = useState('');
   const [courierFilter, setCourierFilter] = useState('todos');
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -86,6 +104,13 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
     setInstallmentsCount('12');
     setFirstDueDate(today());
     setFrequency('semanal');
+    setDelivered(false);
+    setPayNow(false);
+    setPayMethod('efectivo');
+    setPayAmount('');
+    setPayCheck('');
+    setPayBank('');
+    setPayDue('');
     setError('');
     setPromoId('');
     setPromoQty('1');
@@ -136,6 +161,12 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
     if (items.length === 0) { setError('Agregá al menos un producto.'); return; }
     const count = parseInt(installmentsCount, 10);
     if (useInstallments && (!Number.isFinite(count) || count < 2)) { setError('Ingresá una cantidad de cuotas válida (mínimo 2).'); return; }
+    const isCheck = payMethod === 'cheque' || payMethod === 'echeq';
+    const paid = payNow && !useInstallments ? Number((payAmount || String(total)).replace(',', '.')) : 0;
+    if (payNow && !useInstallments) {
+      if (!Number.isFinite(paid) || paid <= 0 || paid > total + 0.5) { setError('Revisá el monto cobrado (no puede ser mayor que el total).'); return; }
+      if (isCheck && (!payCheck.trim() || !payDue)) { setError(`Completá el número ${payMethod === 'echeq' ? 'del echeq' : 'de cheque'} y la fecha de cobro.`); return; }
+    }
     try {
       await createSale(token, {
         clientId: selectedClient.id,
@@ -145,6 +176,17 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
         description: description.trim() || undefined,
         items,
         installments: useInstallments ? { count, firstDueDate, frequency } : undefined,
+        delivered,
+        payment:
+          payNow && !useInstallments
+            ? {
+                method: payMethod,
+                amount: paid,
+                checkNumber: isCheck ? payCheck.trim() : undefined,
+                bank: isCheck ? payBank.trim() || undefined : undefined,
+                checkDueDate: isCheck ? payDue : undefined,
+              }
+            : undefined,
       });
       setShowForm(false);
       fetchCatalog(token).then(setCatalog).catch(() => {});
@@ -164,11 +206,16 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
     return s.installments.length > 0 ? `${s.installments.length} x ${fmt(s.installments[0].amount)}` : undefined;
   }
 
+  const clientOf = (s: Sale) => clients.find((c) => c.id === s.clientId);
+
   function printSale(s: Sale) {
     printSaleDoc({
       title: 'Venta',
       fileNameBase: `venta-${s.id}`,
       clientName: s.clientName,
+      clientPhone: clientOf(s)?.phone,
+      clientAddress: clientOf(s)?.address,
+      clientCity: clientOf(s)?.zoneName ?? undefined,
       staffName: s.courierName,
       items: s.items,
       total: s.amount,
@@ -183,6 +230,9 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
       title: 'Venta',
       fileNameBase: `venta-${s.id}`,
       clientName: s.clientName,
+      clientPhone: clientOf(s)?.phone,
+      clientAddress: clientOf(s)?.address,
+      clientCity: clientOf(s)?.zoneName ?? undefined,
       staffName: s.courierName,
       items: s.items,
       total: s.amount,
@@ -286,9 +336,9 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
               <div style={{ gridColumn: '1 / -1' }}>
                 <label>Frecuencia de las cuotas</label>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  {(['semanal', 'mensual'] as const).map((f) => (
+                  {(['semanal', 'quincenal', 'mensual'] as const).map((f) => (
                     <button key={f} type="button" className={frequency === f ? 'btn-primary' : 'btn-secondary'} style={{ flex: 1, justifyContent: 'center', padding: '8px 12px', fontSize: 13 }} onClick={() => setFrequency(f)}>
-                      {f === 'semanal' ? 'Semanal' : 'Mensual'}
+                      {FREQ_LABEL[f]}
                     </button>
                   ))}
                 </div>
@@ -303,11 +353,62 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
               </div>
               {installmentsPreview && (
                 <div style={{ gridColumn: '1 / -1', color: '#888', fontSize: 12 }}>
-                  {installmentsPreview.count - 1} cuotas de {fmt(installmentsPreview.base)} y la última de {fmt(installmentsPreview.last)}, una por {frequency === 'semanal' ? 'semana' : 'mes'} desde el {firstDueDate.split('-').reverse().join('/')}.
+                  {installmentsPreview.count - 1} cuotas de {fmt(installmentsPreview.base)} y la última de {fmt(installmentsPreview.last)}, una por {FREQ_UNIT[frequency]} desde el {firstDueDate.split('-').reverse().join('/')}.
                 </div>
               )}
             </div>
           )}
+
+          {!useInstallments && (
+            <>
+              <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input type="checkbox" id="pay-now" checked={payNow} onChange={(e) => setPayNow(e.target.checked)} style={{ width: 16, height: 16 }} />
+                <label htmlFor="pay-now" style={{ margin: 0, cursor: 'pointer' }}>Se cobró en el momento (contado, cheque o echeq)</label>
+              </div>
+              {payNow && (
+                <div className="card" style={{ marginTop: 10, padding: 12 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                    {PAY_METHODS.map((m) => (
+                      <button key={m.id} type="button" className={payMethod === m.id ? 'btn-primary' : 'btn-secondary'} style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setPayMethod(m.id)}>
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                    <div>
+                      <label>Monto cobrado</label>
+                      <input className="input-field" inputMode="decimal" placeholder={String(Math.round(total))} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
+                    </div>
+                    {(payMethod === 'cheque' || payMethod === 'echeq') && (
+                      <>
+                        <div>
+                          <label>Número {payMethod === 'echeq' ? 'del echeq' : 'de cheque'}</label>
+                          <input className="input-field" value={payCheck} onChange={(e) => setPayCheck(e.target.value)} />
+                        </div>
+                        <div>
+                          <label>Banco</label>
+                          <input className="input-field" value={payBank} onChange={(e) => setPayBank(e.target.value)} />
+                        </div>
+                        <div>
+                          <label>Fecha de cobro</label>
+                          <input className="input-field" type="date" value={payDue} onChange={(e) => setPayDue(e.target.value)} />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <div style={{ color: '#888', fontSize: 12, marginTop: 8 }}>Si lo dejás vacío se toma el total. Queda registrado en Cobros.</div>
+                </div>
+              )}
+            </>
+          )}
+
+          <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" id="delivered" checked={delivered} onChange={(e) => setDelivered(e.target.checked)} style={{ width: 16, height: 16 }} />
+            <label htmlFor="delivered" style={{ margin: 0, cursor: 'pointer' }}>El cliente ya se lo llevó (no pasa por Transporte)</label>
+          </div>
+          <div style={{ color: '#777', fontSize: 12, marginTop: 4 }}>
+            Si no, queda "a entregar" para Transporte. Lo que sale entero de tu camioneta se da por entregado solo.
+          </div>
 
           {error && <div style={{ color: '#f87171', fontSize: 13, marginTop: 10 }}>{error}</div>}
           <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
@@ -342,6 +443,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{s.clientName}</div>
                   <div style={{ color: '#888', fontSize: 12 }}>
+                    {s.deliveryStatus === 'a_entregar' ? <span className="badge badge-yellow" style={{ marginRight: 6 }}>A entregar</span> : null}
                     {s.courierName} · {s.items.length} ítem{s.items.length !== 1 ? 's' : ''}
                     {s.installmentsTotal ? ` · en ${s.installmentsTotal} cuotas` : ''}
                     {s.description ? ` · ${s.description}` : ''} · {fmtDate(s.createdAt)}

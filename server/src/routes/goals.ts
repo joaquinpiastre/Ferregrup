@@ -58,8 +58,32 @@ function weeksForCourier(installments: InstallmentRow[], today: string, historyS
 goalsRouter.get('/goals', requireAuth, async (req, res) => {
   // Repartidores y vendedores ven solo su objetivo.
   const courierId = req.user!.role !== 'admin' ? req.user!.sub : undefined;
+  if (req.user!.role === 'cobrador') {
+    res.json({ couriers: await cachedCollections(`goals:cob:${courierId}`, () => computeCollectorGoals(courierId)) });
+    return;
+  }
   res.json({ couriers: await cachedCollections(`goals:${courierId ?? '*'}`, () => computeGoals(courierId)) });
 });
+
+/**
+ * Objetivo de los cobradores: lo que vence (más el arrastre) de las cuotas de los clientes que
+ * tienen asignados para cobrar, sin importar quién hizo la venta.
+ */
+async function computeCollectorGoals(onlyId?: string) {
+  const today = arToday();
+  const thisWeek = mondayOf(today);
+  const historyStart = addDays(thisWeek, -HISTORY_WEEKS * 7);
+  const { rows: staff } = await pool.query(
+    `select id, name from staff where role = 'cobrador' and active = true ${onlyId ? 'and id = $1' : ''}`,
+    onlyId ? [onlyId] : []
+  );
+  const out = [];
+  for (const s of staff) {
+    const list = await loadInstallmentsWindow(historyStart, addDays(thisWeek, (UPCOMING_WEEKS + 1) * 7), undefined, s.id);
+    out.push({ courierId: s.id as string, courierName: `${s.name} (cobrador)`, weeks: weeksForCourier(list, today, historyStart) });
+  }
+  return out;
+}
 
 async function computeGoals(courierId: string | undefined) {
   const today = arToday();
@@ -87,5 +111,7 @@ async function computeGoals(courierId: string | undefined) {
       weeks: weeksForCourier(list, today, historyStart),
     }))
     .sort((a, b) => a.courierName.localeCompare(b.courierName, 'es'));
+  // El admin ve también a los cobradores.
+  if (!courierId) couriers.push(...(await computeCollectorGoals()));
   return couriers;
 }

@@ -25,6 +25,7 @@ const orderSchema = z.object({
   notes: z.string().optional(),
   nearbyClients: z.array(z.object({ name: z.string(), address: z.string() })).default([]),
   clientName: z.string().optional(),
+  clientPhone: z.string().trim().max(40).optional(),
   status: z.enum(['pendiente', 'visto', 'nota', 'armado', 'retirado', 'cancelado']).default('pendiente'),
   createdAt: z.number().int().positive(),
 });
@@ -48,6 +49,7 @@ streetOrdersRouter.get('/street-orders', requireAuth, async (_req, res) => {
        o.notes,
        o.nearby_clients as "nearbyClients",
        o.client_name as "clientName",
+       o.client_phone as "clientPhone",
        o.status,
        o.created_at_ms as "createdAt",
        coalesce(
@@ -88,8 +90,8 @@ streetOrdersRouter.post('/street-orders', requireAuth, async (req, res) => {
     await client.query('begin');
     await client.query(
       `insert into street_orders
-       (id, street_key, street_label, courier_id, courier_name, total, notes, nearby_clients, client_name, status, created_at_ms)
-       values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)
+       (id, street_key, street_label, courier_id, courier_name, total, notes, nearby_clients, client_name, status, created_at_ms, client_phone)
+       values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12)
        on conflict (id) do nothing`,
       [
         o.id,
@@ -103,6 +105,7 @@ streetOrdersRouter.post('/street-orders', requireAuth, async (req, res) => {
         o.clientName ?? null,
         o.status,
         o.createdAt,
+        o.clientPhone || null,
       ]
     );
     for (const item of o.items) {

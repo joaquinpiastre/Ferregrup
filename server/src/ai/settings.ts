@@ -32,6 +32,8 @@ export async function getAiSettings(): Promise<AiSettings> {
 }
 
 export function defaultAccess(role: StaffRole): AiAccess {
+  // Cobrador y transporte no tienen asistente (sus herramientas son de vendedores y repartidores).
+  if (role === 'cobrador' || role === 'transporte') return 'off';
   return role === 'admin' ? 'write' : 'read';
 }
 

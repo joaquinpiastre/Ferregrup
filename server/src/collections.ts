@@ -67,10 +67,11 @@ const INSTALLMENT_COLUMNS = `si.id, si.sale_id as "saleId", si.number, coalesce(
  * (esto se refresca cada pocos segundos) no escala; lo ya cobrado antes del rango no cambia
  * ningún número de esas semanas, así que se filtra en la base.
  */
-export async function loadInstallmentsWindow(from: string, to: string, courierId?: string): Promise<InstallmentRow[]> {
+export async function loadInstallmentsWindow(from: string, to: string, courierId?: string, collectorId?: string): Promise<InstallmentRow[]> {
   // Inicio del rango como instante (medianoche de Argentina, UTC-3 todo el año).
   const params: unknown[] = [from, to, Date.parse(`${from}T00:00:00-03:00`)];
   if (courierId) params.push(courierId);
+  if (collectorId) params.push(collectorId);
   const { rows } = await pool.query(
     `with paid_before as (
        select pay.installment_id, sum(pay.amount) as amount
@@ -85,6 +86,7 @@ export async function loadInstallmentsWindow(from: string, to: string, courierId
        where si.due_date is not null and si.due_date < $2::date
          and (si.due_date >= $1::date or si.amount - coalesce(pb.amount, 0) > 0.005)
          ${courierId ? 'and s.courier_id = $4' : ''}
+         ${collectorId ? `and exists (select 1 from clients cl where cl.id = s.client_id and cl.collector_id = $${courierId ? 5 : 4})` : ''}
      )
      select w.*, coalesce((
        select json_agg(json_build_object('day', to_char(${PAY_DAY}, 'YYYY-MM-DD'), 'amount', pay.amount))
@@ -112,9 +114,10 @@ export interface OpenInstallmentRow extends Omit<InstallmentRow, 'payments'> {
  * Cuotas vencidas antes de `dueBefore` y sin cobrar del todo. Con `sellerId`, solo las de los clientes
  * asignados a esa persona (más las ventas sin cliente del directorio que cargó ella).
  */
-export async function loadOverdueInstallments(dueBefore: string, sellerId?: string): Promise<OpenInstallmentRow[]> {
+export async function loadOverdueInstallments(dueBefore: string, sellerId?: string, byCollector = false): Promise<OpenInstallmentRow[]> {
   const params: unknown[] = [dueBefore];
   if (sellerId) params.push(sellerId);
+  const col = byCollector ? 'collector_id' : 'seller_id';
   const { rows } = await pool.query(
     `select ${INSTALLMENT_COLUMNS}, coalesce(p.paid, 0) as paid
      from sale_installments si
@@ -126,8 +129,8 @@ export async function loadOverdueInstallments(dueBefore: string, sellerId?: stri
        and si.amount - coalesce(p.paid, 0) > 0.005
        ${
          sellerId
-           ? `and ((s.client_id is not null and exists (select 1 from clients c where c.id = s.client_id and c.seller_id = $2))
-                or (s.client_id is null and s.courier_id = $2))`
+           ? `and ((s.client_id is not null and exists (select 1 from clients c where c.id = s.client_id and c.${col} = $2))
+                or (s.client_id is null and s.courier_id = $2 and ${byCollector ? 'false' : 'true'}))`
            : ''
        }`,
     params

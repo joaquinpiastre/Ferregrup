@@ -3,25 +3,44 @@ import { z } from 'zod';
 import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
+import { wholesaleDiscount, wholesalePrice } from './zones.js';
 
 export const catalogRouter = Router();
 
 catalogRouter.get('/catalog', requireAuth, async (req, res) => {
-  const { rows } = await pool.query(
-    `select code, description, unit_price as "unitPrice", stock, cost_price as "costPrice", iva_rate as "ivaRate", supplier
-     from catalog_products where active = true order by description`
-  );
-  // El costo y el proveedor solo los ve el admin.
-  const isAdmin = req.user?.role === 'admin';
+  const user = req.user!;
+  const [{ rows }, { rows: me }, pct, { rows: van }] = await Promise.all([
+    pool.query(
+      `select code, description, unit_price as "unitPrice", stock, cost_price as "costPrice", iva_rate as "ivaRate", supplier
+       from catalog_products where active = true order by description`
+    ),
+    pool.query(`select wholesale from staff where id = $1`, [user.sub]),
+    wholesaleDiscount(),
+    // Lo que lleva en su camioneta (vendedores y repartidores).
+    pool.query(`select code, quantity from staff_van where staff_id = $1 and quantity > 0`, [user.sub]),
+  ]);
+  const inVan = new Map(van.map((v) => [v.code as string, Number(v.quantity)]));
+  // El costo y el proveedor solo los ve el admin. Quien vende a precio mayorista ve ese precio
+  // como precio de venta (y el de lista aparte); el admin ve los dos.
+  const isAdmin = user.role === 'admin';
+  const wholesale = !isAdmin && !!me[0]?.wholesale;
   res.json({
-    products: rows.map((r) => ({
-      ...r,
-      unitPrice: Number(r.unitPrice),
-      stock: Number(r.stock),
-      ivaRate: Number(r.ivaRate),
-      costPrice: !isAdmin || r.costPrice === null ? undefined : Number(r.costPrice),
-      supplier: !isAdmin || r.supplier === null ? undefined : r.supplier,
-    })),
+    wholesaleDiscount: pct,
+    wholesale,
+    products: rows.map((r) => {
+      const list = Number(r.unitPrice);
+      return {
+        ...r,
+        unitPrice: wholesale ? wholesalePrice(list, pct) : list,
+        ...(wholesale ? { listPrice: list } : {}),
+        ...(isAdmin && pct > 0 ? { wholesalePrice: wholesalePrice(list, pct) } : {}),
+        stock: Number(r.stock),
+        ...(inVan.has(r.code) ? { vanQuantity: inVan.get(r.code) } : {}),
+        ivaRate: Number(r.ivaRate),
+        costPrice: !isAdmin || r.costPrice === null ? undefined : Number(r.costPrice),
+        supplier: !isAdmin || r.supplier === null ? undefined : r.supplier,
+      };
+    }),
   });
 });
 

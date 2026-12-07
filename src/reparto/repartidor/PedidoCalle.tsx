@@ -38,6 +38,7 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
 
   const [clientQuery, setClientQuery] = useState('');
   const [selectedClient, setSelectedClient] = useState<FieldClient | null>(null);
+  const [clientPhone, setClientPhone] = useState('');
 
   const [productQuery, setProductQuery] = useState('');
   const [unitPrice, setUnitPrice] = useState('');
@@ -77,6 +78,7 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
   function pickClient(c: FieldClient) {
     setSelectedClient(c);
     setClientQuery('');
+    if (c.phone) setClientPhone(c.phone);
     if (!streetLabel.trim()) setStreetLabel(c.address);
   }
 
@@ -134,13 +136,16 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
         total,
         notes: notes.trim() || undefined,
         nearbyClients,
-        clientName: selectedClient?.name,
+        clientName: selectedClient?.name ?? (clientQuery.trim() || undefined),
+        clientPhone: clientPhone.trim() || undefined,
         status: 'pendiente',
       });
       onOrderCreated(order);
       setItems([]);
       setNotes('');
       setSelectedClient(null);
+      setClientQuery('');
+      setClientPhone('');
       setStreetLabel('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo enviar el pedido.');
@@ -164,11 +169,11 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
               <div style={{ color: '#4ade80', fontWeight: 600, fontSize: 14 }}>{selectedClient.name}</div>
               <div style={{ color: '#888', fontSize: 12 }}>{selectedClient.address}</div>
             </div>
-            <button className="btn-secondary" style={{ padding: '4px 10px' }} onClick={() => setSelectedClient(null)}>Cambiar</button>
+            <button className="btn-secondary" style={{ padding: '4px 10px' }} onClick={() => { setSelectedClient(null); setClientPhone(''); }}>Cambiar</button>
           </div>
         ) : (
           <div style={{ position: 'relative' }}>
-            <input className="input-field" placeholder="Buscar por nombre o dirección..." value={clientQuery} onChange={(e) => setClientQuery(e.target.value)} />
+            <input className="input-field" placeholder="Buscar en tus clientes o escribir el nombre..." value={clientQuery} onChange={(e) => setClientQuery(e.target.value)} />
             {clientSuggestions.length > 0 && (
               <div className="card" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, padding: 6, marginTop: 4 }}>
                 {clientSuggestions.map((c) => (
@@ -183,6 +188,9 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
             )}
           </div>
         )}
+
+        <label style={{ marginTop: 14 }}>Teléfono del cliente (sale en el remito)</label>
+        <input className="input-field" inputMode="tel" placeholder="Ej: 260 4123456" value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} />
 
         <label style={{ marginTop: 14 }}>Calle de referencia</label>
         <input className="input-field" placeholder="Ej: Av. San Martín 1200" value={streetLabel} onChange={(e) => setStreetLabel(e.target.value)} />

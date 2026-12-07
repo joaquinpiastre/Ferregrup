@@ -8,7 +8,7 @@ import { itemsJsonAgg } from '../db/sqlFragments.js';
 export const quotesRouter = Router();
 
 // El admin ve todas las cotizaciones; el vendedor, solo las que armó él.
-quotesRouter.get('/quotes', requireAuth, requireRole('admin', 'vendedor'), async (req, res) => {
+quotesRouter.get('/quotes', requireAuth, requireRole('admin', 'vendedor', 'repartidor'), async (req, res) => {
   const ownOnly = req.user!.role !== 'admin';
   const { rows } = await pool.query(
     `select q.id, q.client_name as "clientName", q.staff_name as "staffName", q.total, q.notes,
@@ -34,7 +34,7 @@ const quoteSchema = z.object({
   items: z.array(itemSchema).min(1),
 });
 
-quotesRouter.post('/quotes', requireAuth, requireRole('admin', 'vendedor'), async (req, res) => {
+quotesRouter.post('/quotes', requireAuth, requireRole('admin', 'vendedor', 'repartidor'), async (req, res) => {
   const parsed = quoteSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Datos inválidos.' });
@@ -73,7 +73,7 @@ quotesRouter.post('/quotes', requireAuth, requireRole('admin', 'vendedor'), asyn
   res.json({ id, total, createdAt });
 });
 
-quotesRouter.delete('/quotes/:id', requireAuth, requireRole('admin', 'vendedor'), async (req, res) => {
+quotesRouter.delete('/quotes/:id', requireAuth, requireRole('admin', 'vendedor', 'repartidor'), async (req, res) => {
   const ownOnly = req.user!.role !== 'admin';
   const del = await pool.query(
     `delete from quotes where id = $1 ${ownOnly ? 'and staff_id = $2' : ''}`,
