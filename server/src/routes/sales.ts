@@ -153,6 +153,23 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
       components: p.items.map((c) => ({ code: c.code, description: c.description, quantity: c.quantity })),
     };
   });
+  // Si escribieron el código a mano sin elegir el producto de la lista, lo reconocemos igual:
+  // así descuenta de la camioneta (o del depósito) como cualquier producto del catálogo.
+  const typed = items.filter((it) => !it.code && !it.components && it.description.trim());
+  if (typed.length) {
+    const { rows } = await pool.query(
+      `select code, description from catalog_products where active = true and lower(code) = any($1::text[])`,
+      [typed.map((it) => it.description.trim().toLowerCase())]
+    );
+    const byCode = new Map(rows.map((r) => [String(r.code).toLowerCase(), r as { code: string; description: string }]));
+    for (const it of typed) {
+      const p = byCode.get(it.description.trim().toLowerCase());
+      if (p) {
+        it.code = p.code;
+        it.description = p.description;
+      }
+    }
+  }
   const total = Math.round(items.reduce((sum, it) => sum + it.subtotal, 0) * 100) / 100;
 
   if (s.payment && s.installments) {

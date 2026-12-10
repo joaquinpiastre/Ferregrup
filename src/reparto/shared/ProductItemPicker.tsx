@@ -7,12 +7,17 @@ interface Props {
   catalog: CatalogProduct[];
   items: StreetOrderItem[];
   onItemsChange: (items: StreetOrderItem[]) => void;
+  /**
+   * Camioneta de otra persona (cuando el mostrador carga la venta a nombre de un repartidor).
+   * Sin esto se usa la camioneta de quien está logueado (vanQuantity del catálogo).
+   */
+  van?: { label: string; stock: Map<string, number> };
 }
 
 const money = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
 const fmt = (n: number) => money.format(n);
 
-export default function ProductItemPicker({ catalog, items, onItemsChange }: Props) {
+export default function ProductItemPicker({ catalog, items, onItemsChange, van }: Props) {
   const [productQuery, setProductQuery] = useState('');
   const [unitPrice, setUnitPrice] = useState('');
   const [quantity, setQuantity] = useState('1');
@@ -20,6 +25,12 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
   const [error, setError] = useState('');
 
   const catalogByCode = useMemo(() => new Map(catalog.map((p) => [p.code, p])), [catalog]);
+  const catalogByLowerCode = useMemo(() => new Map(catalog.map((p) => [p.code.toLowerCase(), p])), [catalog]);
+  const vanLabel = van?.label ?? 'tu camioneta';
+  const inVan = (code?: string) => (code ? (van ? van.stock.get(code) ?? 0 : catalogByCode.get(code)?.vanQuantity ?? 0) : 0);
+  // Cuánto de cada código ya está en la lista (para no prometer de la camioneta más de lo que hay).
+  const usedFromList = (code: string, upTo: number) =>
+    items.slice(0, upTo).reduce((n, it) => n + (it.code === code ? it.quantity : 0), 0);
 
   const searchIndex = useMemo(() => buildSearchIndex(catalog), [catalog]);
   const productSuggestions = useMemo(() => {
@@ -34,8 +45,11 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
   }
 
   function addItem() {
-    const description = productQuery.trim();
-    const price = Number(unitPrice.replace(',', '.'));
+    // Si escribió el código exacto sin elegir de la lista, usamos el producto del catálogo.
+    const typedProduct = !selectedCode ? catalogByLowerCode.get(productQuery.trim().toLowerCase()) : undefined;
+    const code = selectedCode ?? typedProduct?.code;
+    const description = typedProduct ? typedProduct.description : productQuery.trim();
+    const price = Number((unitPrice || (typedProduct ? String(typedProduct.unitPrice) : '')).replace(',', '.'));
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
     if (!description) {
       setError('Escribí qué producto es.');
@@ -48,7 +62,7 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
     setError('');
     onItemsChange([
       ...items,
-      { code: selectedCode, description, quantity: qty, unitPrice: price, subtotal: Math.round(price * qty * 100) / 100 },
+      { code, description, quantity: qty, unitPrice: price, subtotal: Math.round(price * qty * 100) / 100 },
     ]);
     setProductQuery('');
     setUnitPrice('');
@@ -87,7 +101,7 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
                   onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                 >
                   <span style={{ color: '#fff', fontSize: 13, flex: 1, minWidth: 0 }}>{p.description}</span>
-                  {p.vanQuantity ? <span className="badge badge-orange" style={{ flexShrink: 0 }}>Camioneta: {p.vanQuantity}</span> : null}
+                  {inVan(p.code) > 0 ? <span className="badge badge-orange" style={{ flexShrink: 0 }}>Camioneta: {inVan(p.code)}</span> : null}
                   {p.stock <= 0 ? (
                     <span className="badge badge-red" style={{ flexShrink: 0 }}>Sin stock</span>
                   ) : (
@@ -112,12 +126,17 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
             <input className="input-field" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
           </div>
         </div>
-        {selectedCode && (catalogByCode.get(selectedCode)?.vanQuantity ?? 0) > 0 && (
+        {selectedCode && inVan(selectedCode) > 0 && (
           <div style={{ color: '#fb923c', fontSize: 12, marginTop: 8 }}>
-            Tenés {catalogByCode.get(selectedCode)!.vanQuantity} en tu camioneta: se descuentan de ahí primero.
+            Hay {inVan(selectedCode)} en {vanLabel}: se descuentan de ahí, no del negocio.
           </div>
         )}
-        {selectedCode && catalogByCode.get(selectedCode) && catalogByCode.get(selectedCode)!.stock <= 0 && !(catalogByCode.get(selectedCode)!.vanQuantity) && (
+        {!selectedCode && productQuery.trim().length >= 2 && productSuggestions.length === 0 && !catalogByLowerCode.has(productQuery.trim().toLowerCase()) && (
+          <div style={{ color: '#facc15', fontSize: 12, marginTop: 8 }}>
+            Elegí el producto de la lista para que descuente stock. Si lo agregás así, queda como producto suelto y no descuenta de ningún lado.
+          </div>
+        )}
+        {selectedCode && catalogByCode.get(selectedCode) && catalogByCode.get(selectedCode)!.stock <= 0 && inVan(selectedCode) <= 0 && (
           <div style={{ color: '#f87171', fontSize: 12, marginTop: 8 }}>
             ⚠ Este producto no tiene stock cargado — se puede agregar igual, pero quedará en negativo.
           </div>
@@ -136,12 +155,20 @@ export default function ProductItemPicker({ catalog, items, onItemsChange }: Pro
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {items.map((it, i) => {
               const product = it.code ? catalogByCode.get(it.code) : undefined;
-              const lowStock = product && product.stock < it.quantity;
+              const vanHas = it.code ? Math.max(0, inVan(it.code) - usedFromList(it.code, i)) : 0;
+              const fromVan = Math.min(vanHas, it.quantity);
+              const lowStock = product && product.stock < it.quantity - fromVan;
               return (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#111', padding: '8px 12px', borderRadius: 8 }}>
                   <span style={{ flex: 1, fontSize: 13, color: '#fff', minWidth: 0 }}>
                     {it.quantity} × {it.description}
+                    {fromVan > 0 && (
+                      <span className="badge badge-orange" style={{ marginLeft: 8 }}>
+                        {fromVan === it.quantity ? 'Sale de la camioneta' : `${fromVan} de la camioneta`}
+                      </span>
+                    )}
                     {lowStock && <span className="badge badge-red" style={{ marginLeft: 8 }}>Sin stock suficiente</span>}
+                    {!it.code && !it.components?.length && <span className="badge badge-yellow" style={{ marginLeft: 8 }}>Suelto: no descuenta stock</span>}
                     {it.components && it.components.length > 0 && (
                       <span style={{ display: 'block', fontSize: 12, color: '#888' }}>
                         Incluye: {it.components.map((c) => `${c.quantity * it.quantity} × ${c.description}`).join(' + ')}

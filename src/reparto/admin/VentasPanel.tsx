@@ -1,7 +1,7 @@
 import { arToday } from '../shared/dateFormat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, ShoppingCart, Trash2, Printer, Download, ChevronDown, ChevronUp, Tag } from 'lucide-react';
-import { createSale, deleteSale, fetchCatalog, fetchPromos, fetchStaffList, subscribeClients, subscribeSales } from '../api';
+import { createSale, deleteSale, fetchCatalog, fetchPromos, fetchStaffList, fetchVan, subscribeClients, subscribeSales } from '../api';
 import { downloadSaleDocPdf, printSaleDoc } from '../printSaleDoc';
 import ProductItemPicker from '../shared/ProductItemPicker';
 import InstallmentsList from '../shared/InstallmentsList';
@@ -72,6 +72,20 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
   useEffect(() => { void loadPromos(); }, [loadPromos]);
 
   const couriers = useMemo(() => staff.filter((s) => s.role === 'repartidor' || s.role === 'vendedor'), [staff]);
+  // Cuando el mostrador carga la venta a nombre de un repartidor, mostramos lo que lleva en su camioneta.
+  const [courierVan, setCourierVan] = useState<{ id: string; stock: Map<string, number> } | null>(null);
+  useEffect(() => {
+    if (courier || !courierId) return;
+    let cancelled = false;
+    fetchVan(token, courierId)
+      .then((r) => { if (!cancelled) setCourierVan({ id: courierId, stock: new Map(r.items.filter((i) => i.quantity > 0).map((i) => [i.code, i.quantity])) }); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [token, courier, courierId]);
+  const pickerVan =
+    !courier && courierId && courierVan?.id === courierId
+      ? { label: `la camioneta de ${couriers.find((c) => c.id === courierId)?.name ?? 'ese repartidor'}`, stock: courierVan.stock }
+      : undefined;
   const courierNames = useMemo(() => Array.from(new Set(sales.map((s) => s.courierName))), [sales]);
 
   const suggestions = useMemo(() => {
@@ -322,7 +336,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
             </div>
           )}
 
-          <ProductItemPicker catalog={catalog} items={items} onItemsChange={setItems} />
+          <ProductItemPicker catalog={catalog} items={items} onItemsChange={setItems} van={pickerVan} />
 
           <label style={{ marginTop: 14 }}>Nota (opcional)</label>
           <input className="input-field" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="ej: entrega en depósito" />
