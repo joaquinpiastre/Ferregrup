@@ -15,7 +15,7 @@ interface Props {
   onLogout: () => void;
 }
 
-// El cobrador ve las cuentas corrientes y los atrasados de los clientes que tiene asignados,
+// El cobrador ve las cuentas corrientes, los atrasados y los clientes de todos (sin poder editarlos),
 // registra cobros y sigue su objetivo semanal. No vende ni toca stock.
 type Section = 'home' | 'cobros' | 'cuentas' | 'atrasados' | 'clientes';
 
@@ -24,7 +24,7 @@ const TITLES: Record<Section, string> = {
   cobros: 'Registrar un cobro',
   cuentas: 'Cuentas corrientes',
   atrasados: 'Atrasados',
-  clientes: 'Mis clientes',
+  clientes: 'Clientes',
 };
 
 const sections: SidebarSection[] = [
@@ -35,7 +35,7 @@ const sections: SidebarSection[] = [
       { id: 'cobros', label: 'Registrar cobro', icon: Wallet },
       { id: 'cuentas', label: 'Cuentas corrientes', icon: Banknote },
       { id: 'atrasados', label: 'Atrasados', icon: AlertTriangle },
-      { id: 'clientes', label: 'Mis clientes', icon: UserCheck },
+      { id: 'clientes', label: 'Clientes', icon: UserCheck },
     ],
   },
 ];
@@ -58,7 +58,7 @@ function Inicio({ session, onNavigate }: { session: Session; onNavigate: (s: Sec
           <GoalProgressBar goal={currentGoal} />
         </div>
       ) : (
-        <p style={{ color: '#888', fontSize: 13 }}>Cuando tengas clientes asignados con cuotas, acá vas a ver tu objetivo de cobranza de la semana.</p>
+        <p style={{ color: '#888', fontSize: 13 }}>Acá vas a ver tu objetivo de cobranza de la semana.</p>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10, maxWidth: 640 }}>
         {shortcuts.map(({ id, label, icon: Icon }) => (
@@ -89,9 +89,9 @@ export default function CobradorShell({ session, onLogout }: Props) {
           {section !== 'home' && <h1 style={{ fontSize: 26, fontWeight: 700, color: '#fff', marginBottom: 20 }}>{TITLES[section]}</h1>}
           {section === 'home' && <Inicio session={session} onNavigate={setSection} />}
           {section === 'cobros' && <CobrosForm session={session} />}
-          {section === 'cuentas' && <CuentasPanel token={session.token} mineId={session.staff.id} />}
+          {section === 'cuentas' && <CuentasPanel token={session.token} />}
           {section === 'atrasados' && <AtrasadosPanel token={session.token} />}
-          {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} mineId={session.staff.id} readOnly />}
+          {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} readOnly />}
         </div>
       </main>
     </div>

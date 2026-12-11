@@ -67,7 +67,8 @@ goalsRouter.get('/goals', requireAuth, async (req, res) => {
 
 /**
  * Objetivo de los cobradores: lo que vence (más el arrastre) de las cuotas de los clientes que
- * tienen asignados para cobrar, sin importar quién hizo la venta.
+ * tienen asignados para cobrar, sin importar quién hizo la venta. Si no tiene ninguno asignado,
+ * cobra a todos: el objetivo es el de toda la cartera.
  */
 async function computeCollectorGoals(onlyId?: string) {
   const today = arToday();
@@ -79,7 +80,8 @@ async function computeCollectorGoals(onlyId?: string) {
   );
   const out = [];
   for (const s of staff) {
-    const list = await loadInstallmentsWindow(historyStart, addDays(thisWeek, (UPCOMING_WEEKS + 1) * 7), undefined, s.id);
+    const { rows: assigned } = await pool.query(`select 1 from clients where collector_id = $1 limit 1`, [s.id]);
+    const list = await loadInstallmentsWindow(historyStart, addDays(thisWeek, (UPCOMING_WEEKS + 1) * 7), undefined, assigned.length ? s.id : undefined);
     out.push({ courierId: s.id as string, courierName: `${s.name} (cobrador)`, weeks: weeksForCourier(list, today, historyStart) });
   }
   return out;

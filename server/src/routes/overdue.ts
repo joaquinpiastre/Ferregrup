@@ -10,9 +10,10 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 // completa. Una cuota que vence esta semana no cuenta hasta que la semana termine.
 // Repartidores y vendedores ven las de sus clientes asignados; el admin, todas.
 overdueRouter.get('/overdue', requireAuth, async (req, res) => {
-  const courierId = req.user!.role !== 'admin' ? req.user!.sub : undefined;
-  const byCollector = req.user!.role === 'cobrador';
-  res.json(await cachedCollections(`overdue:${byCollector ? 'cob:' : ''}${courierId ?? '*'}`, () => computeOverdue(courierId, byCollector)));
+  // El cobrador ve todos los atrasados, como el admin.
+  const seesAll = req.user!.role === 'admin' || req.user!.role === 'cobrador';
+  const courierId = seesAll ? undefined : req.user!.sub;
+  res.json(await cachedCollections(`overdue:${courierId ?? '*'}`, () => computeOverdue(courierId)));
 });
 
 async function computeOverdue(courierId: string | undefined, byCollector = false) {

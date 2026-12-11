@@ -240,7 +240,7 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
         {!readOnly && <button className="btn-primary" onClick={openAdd}><Plus size={14} /> Nuevo</button>}
       </div>
 
-      {isAdmin && listFiltered && filtered.length > 0 && (
+      {isAdmin && !readOnly && listFiltered && filtered.length > 0 && (
         <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 12, marginBottom: 14 }}>
           <Users size={16} color="#FE4806" />
           <span style={{ fontSize: 13, color: '#bbb' }}>A los {filtered.length} clientes de esta lista ponerles</span>

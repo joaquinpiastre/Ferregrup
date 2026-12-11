@@ -10,12 +10,13 @@ export const clientsRouter = Router();
 
 // Cada cliente está asignado a un vendedor/repartidor (clients.seller_id) y puede tener además un
 // cobrador (clients.collector_id) y una zona. El admin ve todos y los asigna; vendedores y
-// repartidores ven y manejan solo los suyos; el cobrador, los que tiene para cobrar.
+// repartidores ven y manejan solo los suyos; el cobrador ve todos (sin poder editarlos) para
+// cobrarle a cualquiera.
 
-/** Qué clientes ve un usuario: null = todos (admin); si no, la columna y el id que lo filtran. */
+/** Qué clientes ve un usuario: null = todos (admin y cobrador); si no, la columna y el id que lo filtran. */
 export function ownScope(user: AuthClaims): { col: 'seller_id' | 'collector_id'; id: string } | null {
-  if (user.role === 'admin') return null;
-  return { col: user.role === 'cobrador' ? 'collector_id' : 'seller_id', id: user.sub };
+  if (user.role === 'admin' || user.role === 'cobrador') return null;
+  return { col: 'seller_id', id: user.sub };
 }
 
 /** ¿Puede este usuario trabajar con este cliente? (el admin siempre). */
