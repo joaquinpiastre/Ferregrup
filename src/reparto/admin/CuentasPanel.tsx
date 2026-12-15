@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search, X, Banknote, ShoppingCart, UserRound, Trash2 } from 'lucide-react';
+import { Search, X, Banknote, ShoppingCart, UserRound, Trash2, Phone, IdCard, MapPin } from 'lucide-react';
 import { deletePayment, fetchClientAccounts, fetchClientStatement } from '../api';
 import InstallmentsList from '../shared/InstallmentsList';
 import { arToday, fmtShortDate } from '../shared/dateFormat';
@@ -237,57 +237,67 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
       )}
 
       {selected && (
-        <div style={{ position: 'fixed', inset: 0, background: '#000000aa', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={closeAccount}>
-          <div className="card" style={{ maxWidth: 520, width: '100%', maxHeight: '85vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-              <div>
-                <div style={{ color: '#fff', fontWeight: 700, fontSize: 17 }}>{selected.name}</div>
-                <div style={{ color: '#888', fontSize: 12 }}>{selected.address}{selected.city ? `, ${selected.city}` : ''}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, marginTop: 4, color: selected.seller ? '#FE4806' : '#555' }}>
-                  <UserRound size={12} /> {selected.seller ? `Asignado a: ${selected.seller}` : 'Sin asignar'}
+        <div style={{ position: 'fixed', inset: 0, background: '#000000cc', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'clamp(6px, 2vw, 24px)' }} onClick={closeAccount}>
+          {/* Cuenta corriente a pantalla casi completa: hay muchas compras y cuotas para mirar. */}
+          <div
+            className="card"
+            style={{ maxWidth: 1200, width: '100%', height: '100%', maxHeight: 'calc(100vh - 12px)', overflowY: 'auto', padding: 'clamp(14px, 2.5vw, 28px)', boxSizing: 'border-box' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 18 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ color: '#fff', fontWeight: 800, fontSize: 'clamp(20px, 3vw, 28px)', lineHeight: 1.2 }}>{selected.name}</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 14, marginTop: 6, color: '#aaa' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><MapPin size={14} /> {selected.address}{selected.city ? `, ${selected.city}` : ''}</span>
+                  {selected.phone && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Phone size={14} /> {selected.phone}</span>}
+                  {selected.dni && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><IdCard size={14} /> {selected.dni}</span>}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: selected.seller ? '#FE4806' : '#666' }}>
+                    <UserRound size={14} /> {selected.seller ? `Asignado a: ${selected.seller}` : 'Sin asignar'}
+                  </span>
                 </div>
               </div>
-              <button className="btn-secondary" style={{ padding: '4px 8px' }} onClick={closeAccount}><X size={14} /></button>
+              <button className="btn-secondary" style={{ padding: '8px 14px', flexShrink: 0, fontSize: 14 }} onClick={closeAccount}><X size={16} /> Cerrar</button>
             </div>
 
-            <div style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
-              <div className="stat-card" style={{ flex: 1, padding: 12 }}>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#fff' }}>{fmt(selected.balance)}</div>
-                <div style={{ fontSize: 11, color: '#888' }}>Saldo</div>
-              </div>
-              <div className="stat-card" style={{ flex: 1, padding: 12 }}>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#fff' }}>{fmt(selected.charged)}</div>
-                <div style={{ fontSize: 11, color: '#888' }}>Vendido</div>
-              </div>
-              <div className="stat-card" style={{ flex: 1, padding: 12 }}>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#fff' }}>{fmt(selected.paid)}</div>
-                <div style={{ fontSize: 11, color: '#888' }}>Pagado</div>
-              </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 22 }}>
+              {[
+                { label: 'Saldo', value: selected.balance, color: selected.balance > 0.5 ? '#f87171' : selected.balance < -0.5 ? '#4ade80' : '#fff', strong: true },
+                { label: 'Atrasado', value: selected.overdue, color: selected.overdue > 0.5 ? '#f87171' : '#fff' },
+                { label: 'Vence esta semana', value: selected.dueThisWeek, color: selected.dueThisWeek > 0.5 ? '#fbbf24' : '#fff' },
+                { label: 'Vendido', value: selected.charged, color: '#fff' },
+                { label: 'Pagado', value: selected.paid, color: '#fff' },
+              ].map((s) => (
+                <div key={s.label} className="stat-card" style={{ padding: 16, border: s.strong ? '1px solid #FE4806' : undefined }}>
+                  <div style={{ fontSize: 'clamp(20px, 2.4vw, 26px)', fontWeight: 800, color: s.color }}>{fmt(s.value)}</div>
+                  <div style={{ fontSize: 13, color: '#999', marginTop: 2 }}>{s.label}</div>
+                </div>
+              ))}
             </div>
+            <div style={{ color: '#ccc', fontSize: 15, fontWeight: 700, marginBottom: 10 }}>Movimientos (compras y cobros, del más nuevo al más viejo)</div>
 
             {!statement ? (
               <p style={{ color: '#666', fontSize: 13 }}>Cargando movimientos...</p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {[
                   ...statement.sales.map((s) => ({ ...s, kind: 'venta' as const })),
                   ...statement.payments.map((p) => ({ ...p, kind: 'pago' as const })),
                 ]
                   .sort((a, b) => b.createdAt - a.createdAt)
                   .map((entry) => (
-                    <div key={`${entry.kind}-${entry.id}`} style={{ padding: '8px 10px', borderRadius: 8, background: '#141414' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        {entry.kind === 'venta' ? <ShoppingCart size={14} color="#f87171" /> : <Banknote size={14} color="#4ade80" />}
+                    <div key={`${entry.kind}-${entry.id}`} style={{ padding: '12px 14px', borderRadius: 10, background: '#141414', borderLeft: `4px solid ${entry.kind === 'venta' ? '#f87171' : '#4ade80'}` }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        {entry.kind === 'venta' ? <ShoppingCart size={18} color="#f87171" /> : <Banknote size={18} color="#4ade80" />}
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ color: '#fff', fontSize: 13 }}>{entry.kind === 'venta' ? (entry.description || 'Venta cargada') : 'Cobro'}</div>
+                          <div style={{ color: '#fff', fontSize: 15, fontWeight: 600 }}>{entry.kind === 'venta' ? (entry.description || 'Venta cargada') : 'Cobro'}</div>
                           {entry.items && entry.items.length > 0 && (
-                            <div style={{ color: '#999', fontSize: 12, marginTop: 2 }}>
+                            <div style={{ color: '#bbb', fontSize: 14, marginTop: 3 }}>
                               {entry.items.map((it) => `${it.quantity} × ${it.description}`).join(' · ')}
                             </div>
                           )}
-                          <div style={{ color: '#666', fontSize: 11 }}>{entry.courierName} · {fmtDate(entry.createdAt)}</div>
+                          <div style={{ color: '#888', fontSize: 13, marginTop: 2 }}>{entry.courierName} · {fmtDate(entry.createdAt)}</div>
                         </div>
-                        <div style={{ fontWeight: 700, fontSize: 13, color: entry.kind === 'venta' ? '#f87171' : '#4ade80' }}>
+                        <div style={{ fontWeight: 800, fontSize: 17, color: entry.kind === 'venta' ? '#f87171' : '#4ade80', whiteSpace: 'nowrap' }}>
                           {entry.kind === 'venta' ? '+' : '-'}{fmt(entry.amount)}
                         </div>
                         {canDeletePayments && entry.kind === 'pago' && (

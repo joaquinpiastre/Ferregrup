@@ -290,6 +290,7 @@ export interface ClientAccount {
   address: string;
   city?: string | null;
   phone?: string;
+  dni?: string | null;
   type: FieldClientType;
   charged: number;
   paid: number;
