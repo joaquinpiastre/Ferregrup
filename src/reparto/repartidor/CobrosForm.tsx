@@ -66,7 +66,7 @@ export default function CobrosForm({ session }: Props) {
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q.length < 2) return [];
-    return clients.filter((c) => c.name.toLowerCase().includes(q) || c.address.toLowerCase().includes(q)).slice(0, 6);
+    return clients.filter((c) => c.name.toLowerCase().includes(q) || c.address.toLowerCase().includes(q) || (c.city ?? '').toLowerCase().includes(q)).slice(0, 6);
   }, [clients, query]);
 
   useEffect(() => {
@@ -268,7 +268,7 @@ export default function CobrosForm({ session }: Props) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0d2d1a', border: '1px solid #4ade8033', borderRadius: 10, padding: '10px 12px' }}>
             <div>
               <div style={{ color: '#4ade80', fontWeight: 600, fontSize: 14 }}>{selectedClient.name}</div>
-              <div style={{ color: '#888', fontSize: 12 }}>{selectedClient.address}</div>
+              <div style={{ color: '#888', fontSize: 12 }}>{selectedClient.address}{selectedClient.city ? `, ${selectedClient.city}` : ''}</div>
               <div style={{ fontSize: 12, marginTop: 4 }}>
                 {balance !== null ? (
                   <span style={{ color: balance > 0 ? '#f87171' : '#4ade80', fontWeight: 700 }}>
@@ -289,7 +289,7 @@ export default function CobrosForm({ session }: Props) {
                 {suggestions.map((c) => (
                   <div key={c.id} onClick={() => chooseClient(c)} style={{ padding: '8px 10px', borderRadius: 6, cursor: 'pointer' }}>
                     <div style={{ color: '#fff', fontSize: 13 }}>{c.name}</div>
-                    <div style={{ color: '#666', fontSize: 12 }}>{c.address}</div>
+                    <div style={{ color: '#666', fontSize: 12 }}>{c.address}{c.city ? `, ${c.city}` : ''}</div>
                   </div>
                 ))}
               </div>

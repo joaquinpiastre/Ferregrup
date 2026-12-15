@@ -51,7 +51,7 @@ async function zoneExists(zoneId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-const CLIENT_COLUMNS = `c.id, c.name, c.address, c.phone, c.notes, c.type, c.active, c.dni,
+const CLIENT_COLUMNS = `c.id, c.name, c.address, c.city, c.phone, c.notes, c.type, c.active, c.dni,
   c.seller_id as "sellerId", st.name as "sellerName", c.collector_id as "collectorId", co.name as "collectorName",
   c.zone_id as "zoneId", z.name as "zoneName"`;
 const CLIENT_JOINS = `left join staff st on st.id = c.seller_id left join staff co on co.id = c.collector_id left join zones z on z.id = c.zone_id`;
@@ -93,7 +93,7 @@ clientsRouter.get('/clients/accounts', requireAuth, requireRole('admin', 'repart
       from (select *, min(due_date) over (partition by client_id) as next_due from open_inst) x
       group by client_id, next_due
     )
-    select c.id, c.name, c.address, c.phone, c.type, c.dni, z.name as zone, c.zone_id as "zoneId",
+    select c.id, c.name, c.address, c.city, c.phone, c.type, c.dni, z.name as zone, c.zone_id as "zoneId",
       co.name as collector, c.collector_id as "collectorId",
       coalesce(s.total, 0) as charged,
       coalesce(p.total, 0) as paid,
@@ -183,12 +183,24 @@ const clientSchema = z.object({
   notes: z.string().optional(),
   type: z.enum(['cliente', 'taller']).default('cliente'),
   dni: z.string().trim().max(20).nullable().optional(),
+  city: z.string().trim().max(80).nullable().optional(),
   zoneId: z.string().nullable().optional(),
   // Solo el admin: a quién se asigna (null = sin asignar). Vendedores y repartidores: siempre a sí mismos.
   sellerId: z.string().nullable().optional(),
   // Solo el admin: cobrador asignado.
   collectorId: z.string().nullable().optional(),
 });
+
+/** Datos obligatorios de un cliente nuevo: DNI/CUIT, teléfono, domicilio y ciudad. */
+function missingClientData(c: { address?: string; phone?: string; dni?: string | null; city?: string | null }): string[] {
+  const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '').length;
+  const out: string[] = [];
+  if (digits(c.dni) < 7) out.push('DNI o CUIT');
+  if (digits(c.phone) < 6) out.push('teléfono');
+  if (!(c.address ?? '').trim() || (c.address ?? '').trim().toLowerCase() === 'sin domicilio') out.push('domicilio');
+  if (!(c.city ?? '').trim()) out.push('ciudad');
+  return out;
+}
 
 async function checkExtras(user: AuthClaims, c: { zoneId?: string | null; collectorId?: string | null }): Promise<string | null> {
   if (c.zoneId && !(await zoneExists(c.zoneId))) return 'La zona elegida no existe.';
@@ -212,7 +224,15 @@ clientsRouter.post('/clients', requireAuth, requireRole('admin', 'repartidor', '
     res.status(400).json({ error: extraErr });
     return;
   }
-  const { rows: existing } = await pool.query(`select seller_id, collector_id, zone_id, dni from clients where id = $1`, [c.id]);
+  const { rows: existing } = await pool.query(`select seller_id, collector_id, zone_id, dni, city from clients where id = $1`, [c.id]);
+  // Un cliente nuevo tiene que venir con sus datos completos.
+  if (!existing[0]) {
+    const missing = missingClientData(c);
+    if (missing.length) {
+      res.status(400).json({ error: `Faltan datos del cliente: ${missing.join(', ')}.` });
+      return;
+    }
+  }
   if (existing[0] && user.role !== 'admin' && existing[0].seller_id !== user.sub) {
     res.status(403).json({ error: NOT_YOURS });
     return;
@@ -242,14 +262,15 @@ clientsRouter.post('/clients', requireAuth, requireRole('admin', 'repartidor', '
   }
   const collectorId = user.role === 'admin' && c.collectorId !== undefined ? c.collectorId : existing[0]?.collector_id ?? null;
   const dni = c.dni !== undefined ? c.dni || null : existing[0]?.dni ?? null;
+  const city = c.city !== undefined ? c.city || null : existing[0]?.city ?? null;
   await pool.query(
-    `insert into clients (id, name, address, phone, notes, type, seller_id, zone_id, collector_id, dni)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    `insert into clients (id, name, address, phone, notes, type, seller_id, zone_id, collector_id, dni, city)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
      on conflict (id) do update set
        name = excluded.name, address = excluded.address, phone = excluded.phone,
        notes = excluded.notes, type = excluded.type, seller_id = excluded.seller_id,
-       zone_id = excluded.zone_id, collector_id = excluded.collector_id, dni = excluded.dni`,
-    [c.id, c.name, c.address, c.phone ?? null, c.notes ?? null, c.type, sellerId, zoneId, collectorId, dni]
+       zone_id = excluded.zone_id, collector_id = excluded.collector_id, dni = excluded.dni, city = excluded.city`,
+    [c.id, c.name, c.address, c.phone ?? null, c.notes ?? null, c.type, sellerId, zoneId, collectorId, dni, city]
   );
   collectionsChanged();
   await logActivity(user, 'client.create', `Creó/actualizó el cliente ${c.name}${assignedName ? ` (asignado a ${assignedName})` : ''}`);
@@ -298,7 +319,7 @@ clientsRouter.patch('/clients/:id', requireAuth, requireRole('admin', 'repartido
   const collectorId = user.role === 'admin' && c.collectorId !== undefined ? c.collectorId : prev.collector_id;
   if (collectorId !== prev.collector_id) reassigned += collectorId ? ' (cambió el cobrador)' : ' (sin cobrador)';
   await pool.query(
-    `update clients set name=$2, address=$3, phone=$4, notes=$5, type=$6, seller_id=$7, zone_id=$8, collector_id=$9, dni=$10 where id=$1`,
+    `update clients set name=$2, address=$3, phone=$4, notes=$5, type=$6, seller_id=$7, zone_id=$8, collector_id=$9, dni=$10, city=$11 where id=$1`,
     [
       req.params.id,
       c.name ?? prev.name,
@@ -310,6 +331,7 @@ clientsRouter.patch('/clients/:id', requireAuth, requireRole('admin', 'repartido
       c.zoneId !== undefined ? c.zoneId : prev.zone_id,
       collectorId,
       c.dni !== undefined ? c.dni || null : prev.dni,
+      c.city !== undefined ? c.city || null : prev.city,
     ]
   );
   if (reassigned) collectionsChanged();

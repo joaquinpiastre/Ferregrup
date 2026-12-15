@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Edit2, Trash2, Building2, User, UserRound, Users, MapPin, Wallet, IdCard } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Building2, User, UserRound, Users, MapPin, Wallet, IdCard, AlertTriangle } from 'lucide-react';
 import { assignClients, createClient, deleteClient, fetchClientAccounts, fetchClients, fetchStaffList, fetchZones, subscribeClients, updateClient } from '../api';
 import type { ClientAccount, FieldClient, FieldClientType, Staff, Zone } from '../types';
 
@@ -23,6 +23,7 @@ type BulkField = 'seller' | 'collector' | 'zone';
 const emptyForm = () => ({
   name: '',
   address: '',
+  city: '',
   phone: '',
   dni: '',
   notes: '',
@@ -31,6 +32,18 @@ const emptyForm = () => ({
   collectorId: '',
   zoneId: '',
 });
+/** Qué datos obligatorios le faltan a un cliente (DNI/CUIT, teléfono, domicilio y ciudad). */
+function missingData(c: { dni?: string | null; phone?: string | null; address?: string | null; city?: string | null }): string[] {
+  const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '').length;
+  const out: string[] = [];
+  if (digits(c.dni) < 7) out.push('DNI');
+  if (digits(c.phone) < 6) out.push('teléfono');
+  const addr = (c.address ?? '').trim();
+  if (!addr || addr.toLowerCase() === 'sin domicilio') out.push('domicilio');
+  if (!(c.city ?? '').trim()) out.push('ciudad');
+  return out;
+}
+
 const fmt = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n);
 
 export default function ClientesPanel({ token, canDelete, mineId, readOnly = false }: Props) {
@@ -44,8 +57,9 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
   // 'todas', 'sin' (sin zona) o el id de una zona.
   const [zoneFilter, setZoneFilter] = useState<string>('todas');
   const [filter, setFilter] = useState<Filter>('todos');
+  const [onlyIncomplete, setOnlyIncomplete] = useState(false);
   const [search, setSearch] = useState('');
-  const filterKey = `${search}|${filter}|${sellerFilter}|${zoneFilter}`;
+  const filterKey = `${search}|${filter}|${sellerFilter}|${zoneFilter}|${onlyIncomplete}`;
   const [page, setPage] = useState({ key: filterKey, size: PAGE });
   const limit = page.key === filterKey ? page.size : PAGE;
   const [showForm, setShowForm] = useState(false);
@@ -94,6 +108,7 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [clients]);
   const unassigned = useMemo(() => clients.filter((c) => !c.sellerId).length, [clients]);
+  const incompleteCount = useMemo(() => clients.filter((c) => missingData(c).length > 0).length, [clients]);
   const zoneCounts = useMemo(() => {
     const m = new Map<string, number>();
     for (const c of clients) m.set(c.zoneId ?? '', (m.get(c.zoneId ?? '') ?? 0) + 1);
@@ -107,20 +122,22 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
       .filter((c) => filter === 'todos' || c.type === filter)
       .filter((c) => !isAdmin || sellerFilter === 'todos' || (sellerFilter === 'sin' ? !c.sellerId : c.sellerId === sellerFilter))
       .filter((c) => zoneFilter === 'todas' || (zoneFilter === 'sin' ? !c.zoneId : c.zoneId === zoneFilter))
+      .filter((c) => !onlyIncomplete || missingData(c).length > 0)
       .filter(
         (c) =>
           !q ||
           c.name.toLowerCase().includes(q) ||
           c.address.toLowerCase().includes(q) ||
+          (c.city ?? '').toLowerCase().includes(q) ||
           (c.phone ?? '').includes(q) ||
           (qDigits !== '' && (c.dni ?? '').replace(/\D/g, '').includes(qDigits)) ||
           (c.notes ?? '').toLowerCase().includes(q)
       )
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [clients, filter, search, sellerFilter, zoneFilter, isAdmin]);
+  }, [clients, filter, search, sellerFilter, zoneFilter, isAdmin, onlyIncomplete]);
 
   const visible = filtered.slice(0, limit);
-  const listFiltered = isAdmin && (sellerFilter !== 'todos' || zoneFilter !== 'todas' || search.trim() !== '' || filter !== 'todos');
+  const listFiltered = isAdmin && (sellerFilter !== 'todos' || zoneFilter !== 'todas' || search.trim() !== '' || filter !== 'todos' || onlyIncomplete);
 
   function openAdd() {
     setEditing(null);
@@ -137,7 +154,8 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
     setEditing(c);
     setForm({
       name: c.name,
-      address: c.address,
+      address: c.address === 'Sin domicilio' ? '' : c.address,
+      city: c.city ?? '',
       phone: c.phone ?? '',
       dni: c.dni ?? '',
       notes: c.notes ?? '',
@@ -151,16 +169,26 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
   }
 
   async function save() {
-    if (!form.name.trim() || !form.address.trim()) {
-      setError('Nombre y dirección son obligatorios.');
+    if (!form.name.trim()) {
+      setError('Falta el nombre.');
       return;
     }
-    const { sellerId, collectorId, zoneId, dni, ...data } = form;
+    // Un cliente nuevo se carga con todos sus datos; a uno viejo se le pueden ir completando.
+    const missing = missingData(form);
+    if (!editing && missing.length) {
+      setError(`Para dar de alta el cliente faltan: ${missing.join(', ')}.`);
+      return;
+    }
+    if (editing && !form.address.trim()) {
+      setError('Falta el domicilio.');
+      return;
+    }
+    const { sellerId, collectorId, zoneId, dni, city, ...data } = form;
     // Solo el admin asigna vendedor y cobrador; a un vendedor el servidor le asigna siempre sus propios clientes.
     const assignment = isAdmin ? { sellerId: sellerId || null, collectorId: collectorId || null } : {};
     // Un vendedor que crea un cliente sin elegir zona: el servidor le pone la suya.
     const zone = zoneId ? { zoneId } : editing || isAdmin ? { zoneId: null } : {};
-    const payload = { ...data, dni: dni.trim() || null, ...zone, ...assignment };
+    const payload = { ...data, dni: dni.trim() || null, city: city.trim() || null, ...zone, ...assignment };
     try {
       if (editing) {
         await updateClient(token, editing.id, payload);
@@ -216,7 +244,7 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
       <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
           <Search size={14} color="#666" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
-          <input className="input-field" style={{ paddingLeft: 32 }} placeholder="Buscar por nombre, dirección, teléfono o DNI..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="input-field" style={{ paddingLeft: 32 }} placeholder="Buscar por nombre, dirección, ciudad, teléfono o DNI..." value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         {isAdmin && (
           <select className="input-field" style={{ width: 'auto', flex: '0 1 230px' }} value={sellerFilter} onChange={(e) => setSellerFilter(e.target.value)} aria-label="Asignado a">
@@ -239,6 +267,19 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
         </select>
         {!readOnly && <button className="btn-primary" onClick={openAdd}><Plus size={14} /> Nuevo</button>}
       </div>
+      {incompleteCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setOnlyIncomplete(!onlyIncomplete)}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 14, padding: '6px 12px', borderRadius: 999, cursor: 'pointer', fontSize: 13,
+            border: `1px solid ${onlyIncomplete ? '#f59e0b' : '#444'}`, background: onlyIncomplete ? '#f59e0b' : 'transparent', color: onlyIncomplete ? '#111' : '#f59e0b', fontWeight: 600,
+          }}
+        >
+          <AlertTriangle size={14} />
+          {onlyIncomplete ? `Mostrando solo los que les faltan datos (${incompleteCount}) — ver todos` : `${incompleteCount} clientes con datos incompletos — ver cuáles`}
+        </button>
+      )}
 
       {isAdmin && !readOnly && listFiltered && filtered.length > 0 && (
         <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 12, marginBottom: 14 }}>
@@ -266,18 +307,27 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
               <label>Nombre *</label>
               <input className="input-field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label>Dirección *</label>
-              <input className="input-field" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            <div>
+              <label>Domicilio *</label>
+              <input className="input-field" placeholder="Calle y número" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </div>
             <div>
-              <label>Teléfono</label>
-              <input className="input-field" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <label>Ciudad *</label>
+              <input className="input-field" placeholder="Ej.: San Rafael" maxLength={80} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
             </div>
             <div>
-              <label>DNI / CUIT</label>
+              <label>Teléfono *</label>
+              <input className="input-field" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            </div>
+            <div>
+              <label>DNI / CUIT *</label>
               <input className="input-field" inputMode="numeric" maxLength={20} value={form.dni} onChange={(e) => setForm({ ...form, dni: e.target.value })} />
             </div>
+            {editing && missingData(form).length > 0 && (
+              <div style={{ gridColumn: '1 / -1', color: '#f59e0b', fontSize: 12 }}>
+                A este cliente le faltan: {missingData(form).join(', ')}. Si los tenés, completalos.
+              </div>
+            )}
             <div>
               <label>Tipo</label>
               <select className="input-field" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as FieldClientType })}>
@@ -342,9 +392,14 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
                 {c.type === 'taller' ? <Building2 size={16} color="#FE4806" /> : <User size={16} color="#60a5fa" />}
                 <div style={{ minWidth: 0 }}>
                   <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{c.name}</div>
-                  <div style={{ color: '#888', fontSize: 12 }}>{c.address}{c.phone ? ` · ${c.phone}` : ''}</div>
+                  <div style={{ color: '#888', fontSize: 12 }}>{c.address}{c.city ? `, ${c.city}` : ''}{c.phone ? ` · ${c.phone}` : ''}</div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 12, marginTop: 2 }}>
                     {c.dni && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#bbb' }}><IdCard size={12} /> {c.dni}</span>}
+                    {missingData(c).length > 0 && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#f59e0b' }}>
+                        <AlertTriangle size={12} /> Falta: {missingData(c).join(', ')}
+                      </span>
+                    )}
                     {c.zoneName && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#a78bfa' }}><MapPin size={12} /> {c.zoneName}</span>}
                     {isAdmin && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: c.sellerId ? '#FE4806' : '#777' }}>

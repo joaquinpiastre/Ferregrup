@@ -91,7 +91,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
   const suggestions = useMemo(() => {
     const q = clientQuery.trim().toLowerCase();
     if (q.length < 2) return [];
-    return clients.filter((c) => c.name.toLowerCase().includes(q) || c.address.toLowerCase().includes(q)).slice(0, 6);
+    return clients.filter((c) => c.name.toLowerCase().includes(q) || c.address.toLowerCase().includes(q) || (c.city ?? '').toLowerCase().includes(q)).slice(0, 6);
   }, [clients, clientQuery]);
 
   const filtered = useMemo(
@@ -229,7 +229,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
       clientName: s.clientName,
       clientPhone: clientOf(s)?.phone,
       clientAddress: clientOf(s)?.address,
-      clientCity: clientOf(s)?.zoneName ?? undefined,
+      clientCity: clientOf(s)?.city || clientOf(s)?.zoneName || undefined,
       staffName: s.courierName,
       items: s.items,
       total: s.amount,
@@ -246,7 +246,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
       clientName: s.clientName,
       clientPhone: clientOf(s)?.phone,
       clientAddress: clientOf(s)?.address,
-      clientCity: clientOf(s)?.zoneName ?? undefined,
+      clientCity: clientOf(s)?.city || clientOf(s)?.zoneName || undefined,
       staffName: s.courierName,
       items: s.items,
       total: s.amount,
@@ -278,7 +278,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0d2d1a', border: '1px solid #4ade8033', borderRadius: 10, padding: '10px 12px', marginBottom: 10 }}>
               <div>
                 <div style={{ color: '#4ade80', fontWeight: 600, fontSize: 14 }}>{selectedClient.name}</div>
-                <div style={{ color: '#888', fontSize: 12 }}>{selectedClient.address}</div>
+                <div style={{ color: '#888', fontSize: 12 }}>{selectedClient.address}{selectedClient.city ? `, ${selectedClient.city}` : ''}</div>
               </div>
               <button className="btn-secondary" style={{ padding: '4px 10px' }} onClick={() => setSelectedClient(null)}>Cambiar</button>
             </div>
@@ -290,7 +290,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
                   {suggestions.map((c) => (
                     <div key={c.id} onClick={() => { setSelectedClient(c); setClientQuery(''); if (!courier && !courierId && c.sellerId) setCourierId(c.sellerId); }} style={{ padding: '8px 10px', borderRadius: 6, cursor: 'pointer' }}>
                       <div style={{ color: '#fff', fontSize: 13 }}>{c.name}</div>
-                      <div style={{ color: '#666', fontSize: 12 }}>{c.address}{!courier && c.sellerName ? ` · ${c.sellerName}` : ''}</div>
+                      <div style={{ color: '#666', fontSize: 12 }}>{c.address}{c.city ? `, ${c.city}` : ''}{!courier && c.sellerName ? ` · ${c.sellerName}` : ''}</div>
                     </div>
                   ))}
                 </div>

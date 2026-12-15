@@ -74,6 +74,8 @@ export interface FieldClient {
   sellerId?: string | null;
   sellerName?: string | null;
   dni?: string | null;
+  /** Ciudad o localidad. */
+  city?: string | null;
   zoneId?: string | null;
   zoneName?: string | null;
   /** Cobrador asignado (además del vendedor). */
@@ -286,6 +288,7 @@ export interface ClientAccount {
   id: string;
   name: string;
   address: string;
+  city?: string | null;
   phone?: string;
   type: FieldClientType;
   charged: number;
@@ -687,6 +690,7 @@ export type DeliveryStatus = 'a_entregar' | 'entregada';
 
 export interface Delivery extends Sale {
   address?: string | null;
+  city?: string | null;
   phone?: string | null;
   zoneId?: string | null;
   zoneName?: string | null;

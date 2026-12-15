@@ -9,15 +9,13 @@ create table if not exists staff (
   created_at timestamptz not null default now()
 );
 
--- migration: the 'mostrador' role was renamed to 'admin'
+-- migraciones de roles: 'mostrador' pasó a 'admin', y 'superadmin' también (el admin tiene todo).
+-- Roles actuales: 'admin', 'repartidor' (vende, cobra y reparte), 'vendedor' (vende y cobra),
+-- 'cobrador' y 'transporte'. La restricción se pone una sola vez, con la lista completa: una
+-- restricción intermedia más corta falla apenas existe un cobrador o un transporte y frena el
+-- resto de este archivo en cada arranque.
 alter table staff drop constraint if exists staff_role_check;
-update staff set role = 'admin' where role = 'mostrador';
-alter table staff add constraint staff_role_check check (role in ('superadmin', 'admin', 'repartidor', 'vendedor'));
-
--- migration: se consolidan los roles — 'admin' (con todo lo del ex superadmin), 'repartidor'
--- (vende, cobra y reparte) y 'vendedor' (vende y cobra, sin reparto)
-alter table staff drop constraint if exists staff_role_check;
-update staff set role = 'admin' where role = 'superadmin';
+update staff set role = 'admin' where role in ('mostrador', 'superadmin');
 alter table staff add constraint staff_role_check check (role in ('admin', 'repartidor', 'vendedor', 'cobrador', 'transporte'));
 
 create table if not exists street_orders (
@@ -623,3 +621,6 @@ alter table street_orders add column if not exists client_phone text;
 
 -- Cobro hecho en el momento de la venta (contado, cheque o echeq): si se anula la venta, se anula el cobro.
 alter table payments add column if not exists sale_id text references sales(id) on delete cascade;
+
+-- Ciudad / localidad del cliente (sale en el remito).
+alter table clients add column if not exists city text;

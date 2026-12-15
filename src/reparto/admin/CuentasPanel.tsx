@@ -141,7 +141,7 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
     };
     return scoped
       .filter(byStatus)
-      .filter((a) => !q || a.name.toLowerCase().includes(q) || a.address.toLowerCase().includes(q) || (a.seller ?? '').toLowerCase().includes(q))
+      .filter((a) => !q || a.name.toLowerCase().includes(q) || a.address.toLowerCase().includes(q) || (a.city ?? '').toLowerCase().includes(q) || (a.seller ?? '').toLowerCase().includes(q))
       .sort(sorters[sortBy]);
   }, [scoped, search, status, sortBy]);
 
@@ -217,7 +217,7 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '2px 12px', flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ color: '#888', fontSize: 12 }}>{a.address}</div>
+                    <div style={{ color: '#888', fontSize: 12 }}>{a.address}{a.city ? `, ${a.city}` : ''}</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, marginTop: 3, color: a.seller ? '#FE4806' : '#555' }}>
                       <UserRound size={12} /> {a.seller ? `Asignado a: ${a.seller}` : 'Sin asignar'}
                     </div>
@@ -242,7 +242,7 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
               <div>
                 <div style={{ color: '#fff', fontWeight: 700, fontSize: 17 }}>{selected.name}</div>
-                <div style={{ color: '#888', fontSize: 12 }}>{selected.address}</div>
+                <div style={{ color: '#888', fontSize: 12 }}>{selected.address}{selected.city ? `, ${selected.city}` : ''}</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, marginTop: 4, color: selected.seller ? '#FE4806' : '#555' }}>
                   <UserRound size={12} /> {selected.seller ? `Asignado a: ${selected.seller}` : 'Sin asignar'}
                 </div>

@@ -340,7 +340,7 @@ salesRouter.get('/deliveries', requireAuth, requireRole('admin', 'transporte'), 
   }
   const { rows } = await pool.query(
     `select ${SALE_COLUMNS}, s.delivery_notes as "deliveryNotes",
-       c.address, c.phone, c.zone_id as "zoneId", z.name as "zoneName", ${itemsJsonAgg}
+       c.address, c.city, c.phone, c.zone_id as "zoneId", z.name as "zoneName", ${itemsJsonAgg}
      from sales s
      left join sale_items i on i.sale_id = s.id
      left join clients c on c.id = s.client_id

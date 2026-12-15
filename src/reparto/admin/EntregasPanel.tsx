@@ -156,7 +156,7 @@ export default function EntregasPanel({ token, initialTab = 'a_entregar', hideTa
       clientName: d.clientName,
       clientPhone: d.phone ?? undefined,
       clientAddress: d.address ?? undefined,
-      clientCity: d.zoneName ?? undefined,
+      clientCity: d.city || d.zoneName || undefined,
       staffName: d.courierName,
       items: d.items,
       total: d.amount,
