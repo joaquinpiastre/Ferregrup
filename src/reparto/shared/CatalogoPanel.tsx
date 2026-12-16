@@ -3,6 +3,7 @@ import { Plus, Search, Trash2 } from 'lucide-react';
 import { adjustStock, deleteCatalogProduct, fetchCatalog, updateCatalogProduct, upsertCatalogProduct } from '../api';
 import type { CatalogProduct } from '../types';
 import { buildSearchIndex, searchProducts } from './catalogSearch';
+import { useProductFilters } from './ProductFilters';
 
 interface Props {
   token: string;
@@ -32,7 +33,6 @@ const IVA_OPTIONS = [
   { value: '21', label: '21%' },
   { value: '27', label: '27%' },
 ];
-const NO_SUPPLIER = '__sin_proveedor__';
 
 // El catálogo se arma con las listas de cada proveedor, cada una con su regla de costo y precio de
 // venta (ver README). Por eso acá no hay un "importar Excel" genérico: tomaba el precio de lista
@@ -40,7 +40,6 @@ const NO_SUPPLIER = '__sin_proveedor__';
 export default function CatalogoPanel({ token, canEdit }: Props) {
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [search, setSearch] = useState('');
-  const [supplierFilter, setSupplierFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm());
   // Producto que se está editando (null = alta nueva).
@@ -54,29 +53,16 @@ export default function CatalogoPanel({ token, canEdit }: Props) {
 
   useEffect(refresh, [token]);
 
-  // Proveedores con su cantidad de productos (el dato solo le llega al admin).
-  const suppliers = useMemo(() => {
-    const count = new Map<string, number>();
-    let none = 0;
-    for (const p of products) {
-      if (p.supplier) count.set(p.supplier, (count.get(p.supplier) ?? 0) + 1);
-      else none += 1;
-    }
-    return { list: [...count.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es')), none };
-  }, [products]);
+  // Proveedores para sugerir en el formulario (el dato solo le llega al admin).
+  const supplierNames = useMemo(() => [...new Set(products.map((p) => p.supplier).filter((s): s is string => !!s))].sort((a, b) => a.localeCompare(b, 'es')), [products]);
+  const filters = useProductFilters(products);
 
   const ROW_LIMIT = 200;
   const searchIndex = useMemo(() => buildSearchIndex(products), [products]);
   // La lista se actualiza "atrás" de lo que se escribe, así el cuadro de búsqueda no se traba.
   const deferredSearch = useDeferredValue(search);
-  const deferredSupplier = useDeferredValue(supplierFilter);
-  const matches = useMemo(
-    () =>
-      searchProducts(products, searchIndex, deferredSearch, {
-        keep: deferredSupplier ? (p) => (deferredSupplier === NO_SUPPLIER ? !p.supplier : p.supplier === deferredSupplier) : undefined,
-      }),
-    [products, searchIndex, deferredSearch, deferredSupplier]
-  );
+  const { keep, sortList } = filters;
+  const matches = useMemo(() => sortList(searchProducts(products, searchIndex, deferredSearch, { keep })), [products, searchIndex, deferredSearch, keep, sortList]);
   const filtered = matches.slice(0, ROW_LIMIT);
 
   // Cuenta en vivo del formulario: costo con IVA y ganancia con el precio cargado.
@@ -169,23 +155,14 @@ export default function CatalogoPanel({ token, canEdit }: Props) {
       <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
           <Search size={14} color="#666" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
-          <input className="input-field" style={{ paddingLeft: 32 }} placeholder="Buscar producto..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="input-field" style={{ paddingLeft: 32 }} placeholder="Buscar producto por código o descripción..." value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         {canEdit && (
-          <>
-            {suppliers.list.length > 0 && (
-              <select className="input-field" style={{ width: 'auto' }} value={supplierFilter} onChange={(e) => setSupplierFilter(e.target.value)}>
-                <option value="">Todos los proveedores ({products.length})</option>
-                {suppliers.list.map(([name, n]) => (
-                  <option key={name} value={name}>{name} ({n})</option>
-                ))}
-                {suppliers.none > 0 && <option value={NO_SUPPLIER}>Sin proveedor ({suppliers.none})</option>}
-              </select>
-            )}
-            <button className="btn-primary" onClick={() => { setShowForm(true); setEditing(null); setForm(emptyForm()); setError(''); }}><Plus size={14} /> Nuevo</button>
-          </>
+          <button className="btn-primary" onClick={() => { setShowForm(true); setEditing(null); setForm(emptyForm()); setError(''); }}><Plus size={14} /> Nuevo</button>
         )}
       </div>
+
+      {filters.render({ count: matches.length, loading: products.length === 0, extraActive: search.trim() !== '', onClearExtra: () => setSearch('') })}
 
       {showForm && canEdit && (
         <div className="card" style={{ marginBottom: 16 }}>
@@ -220,7 +197,7 @@ export default function CatalogoPanel({ token, canEdit }: Props) {
               <label>Proveedor (opcional)</label>
               <input className="input-field" list="catalogo-proveedores" value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} />
               <datalist id="catalogo-proveedores">
-                {suppliers.list.map(([name]) => <option key={name} value={name} />)}
+                {supplierNames.map((name) => <option key={name} value={name} />)}
               </datalist>
             </div>
           </div>

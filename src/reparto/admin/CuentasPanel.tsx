@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Search, X, Banknote, ShoppingCart, UserRound, Trash2, Phone, IdCard, MapPin } from 'lucide-react';
 import { deletePayment, fetchClientAccounts, fetchClientStatement } from '../api';
 import InstallmentsList from '../shared/InstallmentsList';
+import MissingAddressBanner from '../shared/MissingAddressBanner';
 import { arToday, fmtShortDate } from '../shared/dateFormat';
 import type { ClientAccount, ClientStatement } from '../types';
 
@@ -237,17 +238,13 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
       )}
 
       {selected && (
-        <div style={{ position: 'fixed', inset: 0, background: '#000000cc', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'clamp(6px, 2vw, 24px)' }} onClick={closeAccount}>
-          {/* Cuenta corriente a pantalla casi completa: hay muchas compras y cuotas para mirar. */}
-          <div
-            className="card"
-            style={{ maxWidth: 1200, width: '100%', height: '100%', maxHeight: 'calc(100vh - 12px)', overflowY: 'auto', padding: 'clamp(14px, 2.5vw, 28px)', boxSizing: 'border-box' }}
-            onClick={(e) => e.stopPropagation()}
-          >
+        <div style={{ position: 'fixed', inset: 0, background: '#0b0b0b', zIndex: 1000 }}>
+          {/* Cuenta corriente a pantalla completa: hay muchas compras y cuotas para mirar. */}
+          <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 'clamp(14px, 2.5vw, 36px)', boxSizing: 'border-box' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 18 }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ color: '#fff', fontWeight: 800, fontSize: 'clamp(20px, 3vw, 28px)', lineHeight: 1.2 }}>{selected.name}</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 14, marginTop: 6, color: '#aaa' }}>
+                <div style={{ color: '#fff', fontWeight: 800, fontSize: 'clamp(22px, 3vw, 34px)', lineHeight: 1.2 }}>{selected.name}</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 18px', fontSize: 15, marginTop: 8, color: '#aaa' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><MapPin size={14} /> {selected.address}{selected.city ? `, ${selected.city}` : ''}</span>
                   {selected.phone && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Phone size={14} /> {selected.phone}</span>}
                   {selected.dni && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><IdCard size={14} /> {selected.dni}</span>}
@@ -256,10 +253,21 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
                   </span>
                 </div>
               </div>
-              <button className="btn-secondary" style={{ padding: '8px 14px', flexShrink: 0, fontSize: 14 }} onClick={closeAccount}><X size={16} /> Cerrar</button>
+              <button className="btn-secondary" style={{ padding: '10px 18px', flexShrink: 0, fontSize: 15 }} onClick={closeAccount}><X size={18} /> Cerrar</button>
             </div>
+            <MissingAddressBanner
+              key={selected.id}
+              token={token}
+              client={selected}
+              canEdit={canDeletePayments || !!mineId}
+              onSaved={(address, city) => {
+                const upd = { ...selected, address, city: city ?? selected.city };
+                setSelected(upd);
+                setAccounts((prev) => prev.map((a) => (a.id === upd.id ? { ...a, address, city: upd.city } : a)));
+              }}
+            />
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 22 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, margin: '8px 0 24px' }}>
               {[
                 { label: 'Saldo', value: selected.balance, color: selected.balance > 0.5 ? '#f87171' : selected.balance < -0.5 ? '#4ade80' : '#fff', strong: true },
                 { label: 'Atrasado', value: selected.overdue, color: selected.overdue > 0.5 ? '#f87171' : '#fff' },
@@ -267,18 +275,18 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
                 { label: 'Vendido', value: selected.charged, color: '#fff' },
                 { label: 'Pagado', value: selected.paid, color: '#fff' },
               ].map((s) => (
-                <div key={s.label} className="stat-card" style={{ padding: 16, border: s.strong ? '1px solid #FE4806' : undefined }}>
-                  <div style={{ fontSize: 'clamp(20px, 2.4vw, 26px)', fontWeight: 800, color: s.color }}>{fmt(s.value)}</div>
-                  <div style={{ fontSize: 13, color: '#999', marginTop: 2 }}>{s.label}</div>
+                <div key={s.label} className="stat-card" style={{ padding: 18, border: s.strong ? '2px solid #FE4806' : undefined }}>
+                  <div style={{ fontSize: 'clamp(22px, 2.6vw, 32px)', fontWeight: 800, color: s.color }}>{fmt(s.value)}</div>
+                  <div style={{ fontSize: 14, color: '#999', marginTop: 2 }}>{s.label}</div>
                 </div>
               ))}
             </div>
-            <div style={{ color: '#ccc', fontSize: 15, fontWeight: 700, marginBottom: 10 }}>Movimientos (compras y cobros, del más nuevo al más viejo)</div>
+            <div style={{ color: '#ddd', fontSize: 17, fontWeight: 700, marginBottom: 12 }}>Movimientos (compras y cobros, del más nuevo al más viejo)</div>
 
             {!statement ? (
               <p style={{ color: '#666', fontSize: 13 }}>Cargando movimientos...</p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 560px), 1fr))', gap: 10, alignItems: 'start' }}>
                 {[
                   ...statement.sales.map((s) => ({ ...s, kind: 'venta' as const })),
                   ...statement.payments.map((p) => ({ ...p, kind: 'pago' as const })),

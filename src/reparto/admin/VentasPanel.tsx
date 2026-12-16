@@ -5,6 +5,7 @@ import { createSale, deleteSale, fetchCatalog, fetchPromos, fetchStaffList, fetc
 import { downloadSaleDocPdf, printSaleDoc } from '../printSaleDoc';
 import ProductItemPicker from '../shared/ProductItemPicker';
 import InstallmentsList from '../shared/InstallmentsList';
+import MissingAddressBanner from '../shared/MissingAddressBanner';
 import type { CatalogProduct, FieldClient, PaymentMethod, Promo, Sale, Staff, StreetOrderItem } from '../types';
 
 const PAY_METHODS: { id: PaymentMethod; label: string }[] = [
@@ -274,6 +275,15 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
       {showForm && (
         <div className="card" style={{ marginBottom: 16 }}>
           <label>Cliente</label>
+          {selectedClient && (
+            <MissingAddressBanner
+              key={selectedClient.id}
+              token={token}
+              client={selectedClient}
+              canEdit
+              onSaved={(address, city) => setSelectedClient({ ...selectedClient, address, city: city ?? selectedClient.city })}
+            />
+          )}
           {selectedClient ? (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0d2d1a', border: '1px solid #4ade8033', borderRadius: 10, padding: '10px 12px', marginBottom: 10 }}>
               <div>

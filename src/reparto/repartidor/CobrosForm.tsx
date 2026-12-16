@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Printer, Download } from 'lucide-react';
 import { createPayment, fetchClientBalance, fetchClientStatement, fetchStaffList, subscribeClients } from '../api';
+import MissingAddressBanner from '../shared/MissingAddressBanner';
 import { downloadPaymentsReceiptPdf, printPaymentsReceipt, type ReceiptLine } from '../printReceipt';
 import type { FieldClient, PaymentMethod, Session, Staff } from '../types';
 
@@ -264,6 +265,15 @@ export default function CobrosForm({ session }: Props) {
 
       <div className="card">
         <label>Cliente</label>
+        {selectedClient && (
+          <MissingAddressBanner
+            key={selectedClient.id}
+            token={session.token}
+            client={selectedClient}
+            canEdit={session.staff.role !== 'cobrador'}
+            onSaved={(address, city) => setSelectedClient({ ...selectedClient, address, city: city ?? selectedClient.city })}
+          />
+        )}
         {selectedClient ? (
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0d2d1a', border: '1px solid #4ade8033', borderRadius: 10, padding: '10px 12px' }}>
             <div>
