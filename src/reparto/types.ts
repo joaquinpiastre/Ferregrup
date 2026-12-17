@@ -319,6 +319,7 @@ export interface ClientStatementEntry {
   installmentsTotal?: number;
   installments?: SaleInstallment[];
   installmentId?: string;
+  notes?: string | null;
 }
 
 export interface ClientStatement {

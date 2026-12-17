@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Edit2, Trash2, Building2, User, UserRound, Users, MapPin, Wallet, IdCard, AlertTriangle } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Building2, User, UserRound, Users, MapPin, Wallet, IdCard, AlertTriangle, BookOpen } from 'lucide-react';
 import { assignClients, createClient, deleteClient, fetchClientAccounts, fetchClients, fetchStaffList, fetchZones, subscribeClients, updateClient } from '../api';
+import AccountDetail from './AccountDetail';
 import type { ClientAccount, FieldClient, FieldClientType, Staff, Zone } from '../types';
 
 interface Props {
@@ -13,6 +14,8 @@ interface Props {
   mineId?: string;
   /** Solo mirar (cobrador): sin alta ni edición. */
   readOnly?: boolean;
+  /** Quién usa la pantalla: para abrir la cuenta corriente de cada cliente desde acá. */
+  me?: Staff;
 }
 
 const PAGE = 100;
@@ -46,10 +49,11 @@ function missingData(c: { dni?: string | null; phone?: string | null; address?: 
 
 const fmt = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n);
 
-export default function ClientesPanel({ token, canDelete, mineId, readOnly = false }: Props) {
+export default function ClientesPanel({ token, canDelete, mineId, readOnly = false, me }: Props) {
   const isAdmin = !mineId;
   const [clients, setClients] = useState<FieldClient[]>([]);
-  const [balances, setBalances] = useState<Map<string, number>>(new Map());
+  const [accounts, setAccounts] = useState<Map<string, ClientAccount>>(new Map());
+  const [openAccount, setOpenAccount] = useState<ClientAccount | null>(null);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
   // Admin: 'todos', 'sin' (sin asignar) o el id de un repartidor/vendedor.
@@ -79,12 +83,19 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
   useEffect(() => {
     let cancelled = false;
     fetchClientAccounts(token)
-      .then((accounts: ClientAccount[]) => {
-        if (!cancelled) setBalances(new Map(accounts.map((a) => [a.id, a.balance])));
+      .then((rows: ClientAccount[]) => {
+        if (!cancelled) setAccounts(new Map(rows.map((a) => [a.id, a])));
       })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [token, clients.length]);
+
+  function reloadAccounts() {
+    fetchClientAccounts(token).then((rows) => {
+      setAccounts(new Map(rows.map((a) => [a.id, a])));
+      setOpenAccount((cur) => (cur ? rows.find((r) => r.id === cur.id) ?? cur : cur));
+    }).catch(() => {});
+  }
 
   function refresh() {
     fetchClients(token).then(setClients).catch(() => {});
@@ -173,16 +184,7 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
       setError('Falta el nombre.');
       return;
     }
-    // Un cliente nuevo se carga con todos sus datos; a uno viejo se le pueden ir completando.
-    const missing = missingData(form);
-    if (!editing && missing.length) {
-      setError(`Para dar de alta el cliente faltan: ${missing.join(', ')}.`);
-      return;
-    }
-    if (editing && !form.address.trim()) {
-      setError('Falta el domicilio.');
-      return;
-    }
+    // Solo el nombre es obligatorio: el resto se completa cuando se tenga.
     const { sellerId, collectorId, zoneId, dni, city, ...data } = form;
     // Solo el admin asigna vendedor y cobrador; a un vendedor el servidor le asigna siempre sus propios clientes.
     const assignment = isAdmin ? { sellerId: sellerId || null, collectorId: collectorId || null } : {};
@@ -308,24 +310,24 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
               <input className="input-field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div>
-              <label>Domicilio *</label>
+              <label>Domicilio</label>
               <input className="input-field" placeholder="Calle y número" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </div>
             <div>
-              <label>Ciudad *</label>
+              <label>Ciudad</label>
               <input className="input-field" placeholder="Ej.: San Rafael" maxLength={80} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
             </div>
             <div>
-              <label>Teléfono *</label>
+              <label>Teléfono</label>
               <input className="input-field" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </div>
             <div>
-              <label>DNI / CUIT *</label>
+              <label>DNI / CUIT</label>
               <input className="input-field" inputMode="numeric" maxLength={20} value={form.dni} onChange={(e) => setForm({ ...form, dni: e.target.value })} />
             </div>
             {editing && missingData(form).length > 0 && (
               <div style={{ gridColumn: '1 / -1', color: '#f59e0b', fontSize: 12 }}>
-                A este cliente le faltan: {missingData(form).join(', ')}. Si los tenés, completalos.
+                A este cliente le faltan: {missingData(form).join(', ')}. Si los tenés, completalos (se puede guardar igual).
               </div>
             )}
             <div>
@@ -414,14 +416,30 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                {balances.has(c.id) && (
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontWeight: 700, fontSize: 13, color: balances.get(c.id)! > 0 ? '#f87171' : balances.get(c.id)! < 0 ? '#4ade80' : '#666' }}>
-                      {fmt(balances.get(c.id)!)}
-                    </div>
-                    <div style={{ fontSize: 10, color: '#666' }}>{balances.get(c.id)! > 0 ? 'debe' : balances.get(c.id)! < 0 ? 'a favor' : 'al día'}</div>
-                  </div>
-                )}
+                {accounts.has(c.id) && (() => {
+                  const balance = accounts.get(c.id)!.balance;
+                  const color = balance > 0.5 ? '#f87171' : balance < -0.5 ? '#4ade80' : '#666';
+                  const body = (
+                    <>
+                      <div style={{ fontWeight: 700, fontSize: 13, color }}>{fmt(balance)}</div>
+                      <div style={{ fontSize: 10, color: '#666' }}>{balance > 0.5 ? 'debe' : balance < -0.5 ? 'a favor' : 'al día'}</div>
+                    </>
+                  );
+                  // Tocando el saldo se abre la cuenta corriente completa (compras, cuotas y cobros).
+                  return me ? (
+                    <button
+                      className="btn-secondary"
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 10px', textAlign: 'right' }}
+                      title="Ver cuenta corriente"
+                      onClick={() => setOpenAccount(accounts.get(c.id)!)}
+                    >
+                      <BookOpen size={15} color="#FE4806" />
+                      <div>{body}<div style={{ fontSize: 10, color: '#FE4806' }}>ver cuenta</div></div>
+                    </button>
+                  ) : (
+                    <div style={{ textAlign: 'right' }}>{body}</div>
+                  );
+                })()}
                 {!readOnly && (
                   <div style={{ display: 'flex', gap: 4 }}>
                     <button className="btn-secondary" style={{ padding: '4px 8px' }} onClick={() => openEdit(c)}><Edit2 size={13} /></button>
@@ -439,6 +457,23 @@ export default function ClientesPanel({ token, canDelete, mineId, readOnly = fal
             </button>
           )}
         </div>
+      )}
+
+      {openAccount && me && (
+        <AccountDetail
+          key={openAccount.id}
+          token={token}
+          account={openAccount}
+          me={me}
+          onClose={() => setOpenAccount(null)}
+          onChanged={(patch) => {
+            if (patch) {
+              setOpenAccount((cur) => (cur ? { ...cur, ...patch } : cur));
+              refresh();
+            }
+            reloadAccounts();
+          }}
+        />
       )}
     </div>
   );

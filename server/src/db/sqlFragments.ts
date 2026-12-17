@@ -43,7 +43,7 @@ export const installmentsJsonAgg = `
          'number', si.number,
          'amount', si.amount,
          'dueDate', si.due_date,
-         'paid', coalesce((select sum(pay.amount) from payments pay where pay.installment_id = si.id), 0)
+         'paid', coalesce((select sum(ip.amount) from installment_payments ip where ip.installment_id = si.id), 0)
        ) order by si.number
      )
      from sale_installments si where si.sale_id = s.id),

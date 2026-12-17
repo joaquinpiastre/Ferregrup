@@ -323,7 +323,7 @@ export async function createPayment(token: string, payment: Omit<Payment, 'id' |
 export async function updatePayment(
   token: string,
   id: string,
-  patch: { amount?: number; method?: PaymentMethod; checkNumber?: string | null; bank?: string | null; notes?: string | null }
+  patch: { amount?: number; method?: PaymentMethod; checkNumber?: string | null; bank?: string | null; notes?: string | null; date?: string }
 ): Promise<void> {
   await request(`/payments/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }, token);
 }
@@ -540,6 +540,30 @@ export async function createSale(
   }
 ): Promise<void> {
   await request('/sales', { method: 'POST', body: JSON.stringify(sale) }, token);
+}
+
+/** Venta cargada desde la cuenta corriente (solo admin): no mueve stock ni pasa por Transporte. */
+export async function createManualSale(
+  token: string,
+  sale: { clientId: string; clientName: string; courierId: string; courierName: string; date: string; description?: string; items: StreetOrderItem[] }
+): Promise<string> {
+  const data = await request<{ id: string }>('/sales', { method: 'POST', body: JSON.stringify({ ...sale, noStock: true }) }, token);
+  return data.id;
+}
+
+/** Corregir una venta desde la cuenta corriente (solo admin): productos, fecha y cuotas, sin mover stock. */
+export async function updateSale(
+  token: string,
+  id: string,
+  edit: {
+    description: string | null;
+    date: string;
+    items: { code?: string | null; description: string; quantity: number; unitPrice: number }[];
+    amount?: number;
+    installments: { amount: number; dueDate: string }[];
+  }
+): Promise<void> {
+  await request(`/sales/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(edit) }, token);
 }
 
 export async function deleteSale(token: string, id: string): Promise<void> {

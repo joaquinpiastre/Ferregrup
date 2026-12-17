@@ -30,6 +30,7 @@ import { storeRouter } from './routes/store.js';
 import { promosRouter } from './routes/promos.js';
 import { zonesRouter } from './routes/zones.js';
 import { startGt06Server } from './gpsTracker/gt06.js';
+import { ensureAllocations } from './allocation.js';
 
 // Las rutas son async sin try/catch; en Express 4 un error ahí es una promesa
 // rechazada sin capturar, y Node por default mata todo el proceso — así se cayó
@@ -132,7 +133,7 @@ async function applySchema(): Promise<void> {
   }
 }
 
-applySchema().finally(() => {
+applySchema().then(() => ensureAllocations()).finally(() => {
   app.listen(config.port, () => {
     console.log(`Ferregrup server escuchando en :${config.port}`);
   });

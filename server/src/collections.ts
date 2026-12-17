@@ -1,4 +1,5 @@
 import { pool } from './db/client.js';
+import { ensureAllocations } from './allocation.js';
 
 // Todas las fechas de cobranza se manejan como 'YYYY-MM-DD' en hora de Argentina; la semana
 // arranca el lunes. El servidor corre en UTC, así que nada acá depende de la zona local.
@@ -69,15 +70,16 @@ const INSTALLMENT_COLUMNS = `si.id, si.sale_id as "saleId", si.number, coalesce(
  */
 export async function loadInstallmentsWindow(from: string, to: string, courierId?: string, collectorId?: string): Promise<InstallmentRow[]> {
   // Inicio del rango como instante (medianoche de Argentina, UTC-3 todo el año).
+  await ensureAllocations();
   const params: unknown[] = [from, to, Date.parse(`${from}T00:00:00-03:00`)];
   if (courierId) params.push(courierId);
   if (collectorId) params.push(collectorId);
   const { rows } = await pool.query(
     `with paid_before as (
-       select pay.installment_id, sum(pay.amount) as amount
-       from payments pay
-       where pay.installment_id is not null and pay.created_at_ms < $3
-       group by pay.installment_id
+       select ip.installment_id, sum(ip.amount) as amount
+       from installment_payments ip join payments pay on pay.id = ip.payment_id
+       where pay.created_at_ms < $3
+       group by ip.installment_id
      ), wanted as (
        select ${INSTALLMENT_COLUMNS}
        from sale_installments si
@@ -89,8 +91,8 @@ export async function loadInstallmentsWindow(from: string, to: string, courierId
          ${collectorId ? `and exists (select 1 from clients cl where cl.id = s.client_id and cl.collector_id = $${courierId ? 5 : 4})` : ''}
      )
      select w.*, coalesce((
-       select json_agg(json_build_object('day', to_char(${PAY_DAY}, 'YYYY-MM-DD'), 'amount', pay.amount))
-       from payments pay where pay.installment_id = w.id
+       select json_agg(json_build_object('day', to_char(${PAY_DAY}, 'YYYY-MM-DD'), 'amount', ip.amount))
+       from installment_payments ip join payments pay on pay.id = ip.payment_id where ip.installment_id = w.id
      ), '[]'::json) as payments
      from wanted w`,
     params
@@ -115,6 +117,7 @@ export interface OpenInstallmentRow extends Omit<InstallmentRow, 'payments'> {
  * asignados a esa persona (más las ventas sin cliente del directorio que cargó ella).
  */
 export async function loadOverdueInstallments(dueBefore: string, sellerId?: string, byCollector = false): Promise<OpenInstallmentRow[]> {
+  await ensureAllocations();
   const params: unknown[] = [dueBefore];
   if (sellerId) params.push(sellerId);
   const col = byCollector ? 'collector_id' : 'seller_id';
@@ -123,7 +126,7 @@ export async function loadOverdueInstallments(dueBefore: string, sellerId?: stri
      from sale_installments si
      join sales s on s.id = si.sale_id
      left join (
-       select installment_id, sum(amount) as paid from payments where installment_id is not null group by installment_id
+       select installment_id, sum(amount) as paid from installment_payments group by installment_id
      ) p on p.installment_id = si.id
      where si.due_date is not null and si.due_date < $1::date
        and si.amount - coalesce(p.paid, 0) > 0.005
@@ -150,6 +153,8 @@ const cache = new Map<string, { version: number; at: number; value: Promise<unkn
 /** Avisar que cambiaron ventas, cuotas o cobros: invalida lo calculado. */
 export function collectionsChanged(): void {
   dataVersion += 1;
+  // Se rehace ya el reparto de cobros entre cuotas, así la próxima pantalla no espera.
+  void ensureAllocations();
 }
 
 export function cachedCollections<T>(key: string, compute: () => Promise<T>): Promise<T> {

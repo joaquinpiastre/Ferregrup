@@ -109,6 +109,8 @@ const paymentPatchSchema = z.object({
   checkNumber: z.string().nullable().optional(),
   bank: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
+  // Día del cobro (YYYY-MM-DD): si cambia, el cobro pasa a ese día a las 12.
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 paymentsRouter.patch('/payments/:id', requireAuth, requireRole('admin'), async (req, res) => {
@@ -118,6 +120,14 @@ paymentsRouter.patch('/payments/:id', requireAuth, requireRole('admin'), async (
     return;
   }
   const p = parsed.data;
+  if (p.date) {
+    const { rows: cur } = await pool.query(`select created_at_ms from payments where id = $1`, [req.params.id]);
+    const ms = cur[0] ? Number(cur[0].created_at_ms) : null;
+    const curDay = ms === null ? null : new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+    if (ms !== null && curDay !== p.date) {
+      await pool.query(`update payments set created_at_ms = $2 where id = $1`, [req.params.id, Date.parse(`${p.date}T12:00:00-03:00`)]);
+    }
+  }
   const { rows } = await pool.query(
     `update payments set
        amount = coalesce($2, amount),

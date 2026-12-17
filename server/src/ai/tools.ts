@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import type Anthropic from '@anthropic-ai/sdk';
 import { pool } from '../db/client.js';
+import { ensureAllocations } from '../allocation.js';
 import type { AuthClaims, StaffRole } from '../auth.js';
 import { applyPriceChange } from '../routes/catalog.js';
 import type { InternalApi } from './internalApi.js';
@@ -1653,7 +1654,7 @@ const paymentSchema = z.object({
   clienteId: z.string().min(1),
   monto: z.number().positive(),
   medio: z.enum(['efectivo', 'transferencia', 'cheque', 'otro']),
-  cuotaId: z.string().optional().describe('Id de la cuota a la que se aplica el cobro (ver ver_cuenta_cliente). Sin cuota es un pago general que no baja atrasos.'),
+  cuotaId: z.string().optional().describe('Id de la cuota a la que se aplica el cobro (ver ver_cuenta_cliente). Sin cuota es un pago general: se aplica solo a la deuda más vieja del cliente.'),
   numeroCheque: z.string().trim().optional(),
   banco: z.string().trim().optional(),
   notas: z.string().trim().optional(),
@@ -1666,9 +1667,10 @@ async function resolvePayment(input: z.infer<typeof paymentSchema>, ctx: ToolCon
   if (!isRepartidor(ctx) && input.repartidorId) courier = await requireActiveStaff(input.repartidorId);
   let installment: { number: number; total: number; remaining: number } | null = null;
   if (input.cuotaId) {
+    await ensureAllocations();
     const { rows } = await pool.query(
       `select si.number, coalesce(s.installments_total, si.number) as total, s.client_id as "clientId",
-         si.amount - coalesce((select sum(amount) from payments where installment_id = si.id), 0) as remaining
+         si.amount - coalesce((select sum(amount) from installment_payments where installment_id = si.id), 0) as remaining
        from sale_installments si join sales s on s.id = si.sale_id where si.id = $1`,
       [input.cuotaId]
     );
@@ -1685,7 +1687,7 @@ const registrarCobro = defineTool({
   kind: 'write',
   roles: BOTH,
   description:
-    'Registra un cobro a un cliente (baja su saldo). Si el cobro corresponde a una cuota, mandá su cuotaId para que cuente para el objetivo y baje el atraso.',
+    'Registra un cobro a un cliente (baja su saldo). Si el cobro corresponde a una cuota puntual, mandá su cuotaId; sin cuotaId se aplica solo a las cuotas más viejas sin pagar. Lo que sobra pasa a la próxima cuota.',
   schema: paymentSchema,
   preview: async (input, ctx) => {
     try {

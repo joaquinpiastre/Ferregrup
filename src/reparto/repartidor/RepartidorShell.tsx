@@ -155,9 +155,9 @@ export default function RepartidorShell({ session, onLogout }: Props) {
           {section === 'cotizaciones' && <CotizacionesPanel token={session.token} />}
           {section === 'camioneta' && <CamionetaPanel token={session.token} mine />}
           {section === 'ventas' && <VentasPanel token={session.token} courier={{ id: session.staff.id, name: session.staff.name }} canDelete={false} />}
-          {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} mineId={session.staff.id} />}
+          {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} mineId={session.staff.id} me={session.staff} />}
           {section === 'catalogo' && <CatalogoPanel token={session.token} canEdit={false} />}
-          {section === 'cuentas' && <CuentasPanel token={session.token} mineId={session.staff.id} />}
+          {section === 'cuentas' && <CuentasPanel token={session.token} mineId={session.staff.id} me={session.staff} />}
           {section === 'cobros' && <CobrosForm session={session} />}
           {section === 'atrasados' && <AtrasadosPanel token={session.token} />}
           {section === 'asistente' && <AsistentePanel session={session} compact />}

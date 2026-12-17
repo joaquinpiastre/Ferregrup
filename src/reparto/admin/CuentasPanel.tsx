@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search, X, Banknote, ShoppingCart, UserRound, Trash2, Phone, IdCard, MapPin } from 'lucide-react';
-import { deletePayment, fetchClientAccounts, fetchClientStatement } from '../api';
-import InstallmentsList from '../shared/InstallmentsList';
-import MissingAddressBanner from '../shared/MissingAddressBanner';
+import { Search, Banknote, UserRound } from 'lucide-react';
+import { fetchClientAccounts } from '../api';
+import AccountDetail from '../shared/AccountDetail';
 import { arToday, fmtShortDate } from '../shared/dateFormat';
-import type { ClientAccount, ClientStatement } from '../types';
+import type { ClientAccount, Staff } from '../types';
 
 interface Props {
   token: string;
   canOpenStatement?: boolean;
-  canDeletePayments?: boolean;
+  /** Quién está usando la pantalla: define qué puede hacer en la cuenta (cobrar, editar datos, corregir). */
+  me: Staff;
   /** Usuario actual cuando es repartidor/vendedor: la lista arranca filtrada en sus clientes. */
   mineId?: string;
 }
@@ -45,15 +45,10 @@ function dueInfo(a: ClientAccount, today: string): { text: string; color: string
 
 const fmt = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n);
 
-function fmtDate(ts: number) {
-  return new Date(ts).toLocaleString('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-}
-
-export default function CuentasPanel({ token, canOpenStatement = true, canDeletePayments = false, mineId }: Props) {
+export default function CuentasPanel({ token, canOpenStatement = true, me, mineId }: Props) {
   const [accounts, setAccounts] = useState<ClientAccount[]>([]);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ClientAccount | null>(null);
-  const [statement, setStatement] = useState<ClientStatement | null>(null);
   const [loading, setLoading] = useState(true);
   // 'mios' = los clientes del usuario actual (solo repartidor/vendedor); 'todos'; o el id de un vendedor.
   const [sellerFilter, setSellerFilter] = useState<string>(mineId ? 'mios' : 'todos');
@@ -70,41 +65,8 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
 
   useEffect(refresh, [token]);
 
-  useEffect(() => {
-    if (!selected) return;
-    // Si se elige otro cliente antes de que llegue la respuesta, la vieja se descarta.
-    let cancelled = false;
-    fetchClientStatement(token, selected.id)
-      .then((s) => { if (!cancelled) setStatement(s); })
-      .catch(() => { if (!cancelled) setStatement(null); });
-    return () => { cancelled = true; };
-  }, [selected, token]);
-
-  async function removePayment(paymentId: string, amount: number) {
-    if (!selected || !confirm(`¿Eliminar el cobro de ${fmt(amount)} de ${selected.name}? La cuenta y las cuotas se recalculan.`)) return;
-    try {
-      await deletePayment(token, paymentId);
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'No se pudo eliminar el cobro.');
-      return;
-    }
-    refresh();
-    fetchClientStatement(token, selected.id).then(setStatement).catch(() => setStatement(null));
-    // el saldo del encabezado sale de la lista de cuentas: lo recalculamos con los datos nuevos
-    fetchClientAccounts(token).then((rows) => {
-      setAccounts(rows);
-      setSelected(rows.find((r) => r.id === selected.id) ?? selected);
-    }).catch(() => {});
-  }
-
   function openAccount(a: ClientAccount) {
-    setStatement(null);
     setSelected(a);
-  }
-
-  function closeAccount() {
-    setSelected(null);
-    setStatement(null);
   }
 
   const sellers = useMemo(() => {
@@ -238,96 +200,24 @@ export default function CuentasPanel({ token, canOpenStatement = true, canDelete
       )}
 
       {selected && (
-        <div style={{ position: 'fixed', inset: 0, background: '#0b0b0b', zIndex: 1000 }}>
-          {/* Cuenta corriente a pantalla completa: hay muchas compras y cuotas para mirar. */}
-          <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 'clamp(14px, 2.5vw, 36px)', boxSizing: 'border-box' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 18 }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ color: '#fff', fontWeight: 800, fontSize: 'clamp(22px, 3vw, 34px)', lineHeight: 1.2 }}>{selected.name}</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 18px', fontSize: 15, marginTop: 8, color: '#aaa' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><MapPin size={14} /> {selected.address}{selected.city ? `, ${selected.city}` : ''}</span>
-                  {selected.phone && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Phone size={14} /> {selected.phone}</span>}
-                  {selected.dni && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><IdCard size={14} /> {selected.dni}</span>}
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: selected.seller ? '#FE4806' : '#666' }}>
-                    <UserRound size={14} /> {selected.seller ? `Asignado a: ${selected.seller}` : 'Sin asignar'}
-                  </span>
-                </div>
-              </div>
-              <button className="btn-secondary" style={{ padding: '10px 18px', flexShrink: 0, fontSize: 15 }} onClick={closeAccount}><X size={18} /> Cerrar</button>
-            </div>
-            <MissingAddressBanner
-              key={selected.id}
-              token={token}
-              client={selected}
-              canEdit={canDeletePayments || !!mineId}
-              onSaved={(address, city) => {
-                const upd = { ...selected, address, city: city ?? selected.city };
-                setSelected(upd);
-                setAccounts((prev) => prev.map((a) => (a.id === upd.id ? { ...a, address, city: upd.city } : a)));
-              }}
-            />
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, margin: '8px 0 24px' }}>
-              {[
-                { label: 'Saldo', value: selected.balance, color: selected.balance > 0.5 ? '#f87171' : selected.balance < -0.5 ? '#4ade80' : '#fff', strong: true },
-                { label: 'Atrasado', value: selected.overdue, color: selected.overdue > 0.5 ? '#f87171' : '#fff' },
-                { label: 'Vence esta semana', value: selected.dueThisWeek, color: selected.dueThisWeek > 0.5 ? '#fbbf24' : '#fff' },
-                { label: 'Vendido', value: selected.charged, color: '#fff' },
-                { label: 'Pagado', value: selected.paid, color: '#fff' },
-              ].map((s) => (
-                <div key={s.label} className="stat-card" style={{ padding: 18, border: s.strong ? '2px solid #FE4806' : undefined }}>
-                  <div style={{ fontSize: 'clamp(22px, 2.6vw, 32px)', fontWeight: 800, color: s.color }}>{fmt(s.value)}</div>
-                  <div style={{ fontSize: 14, color: '#999', marginTop: 2 }}>{s.label}</div>
-                </div>
-              ))}
-            </div>
-            <div style={{ color: '#ddd', fontSize: 17, fontWeight: 700, marginBottom: 12 }}>Movimientos (compras y cobros, del más nuevo al más viejo)</div>
-
-            {!statement ? (
-              <p style={{ color: '#666', fontSize: 13 }}>Cargando movimientos...</p>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 560px), 1fr))', gap: 10, alignItems: 'start' }}>
-                {[
-                  ...statement.sales.map((s) => ({ ...s, kind: 'venta' as const })),
-                  ...statement.payments.map((p) => ({ ...p, kind: 'pago' as const })),
-                ]
-                  .sort((a, b) => b.createdAt - a.createdAt)
-                  .map((entry) => (
-                    <div key={`${entry.kind}-${entry.id}`} style={{ padding: '12px 14px', borderRadius: 10, background: '#141414', borderLeft: `4px solid ${entry.kind === 'venta' ? '#f87171' : '#4ade80'}` }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        {entry.kind === 'venta' ? <ShoppingCart size={18} color="#f87171" /> : <Banknote size={18} color="#4ade80" />}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ color: '#fff', fontSize: 15, fontWeight: 600 }}>{entry.kind === 'venta' ? (entry.description || 'Venta cargada') : 'Cobro'}</div>
-                          {entry.items && entry.items.length > 0 && (
-                            <div style={{ color: '#bbb', fontSize: 14, marginTop: 3 }}>
-                              {entry.items.map((it) => `${it.quantity} × ${it.description}`).join(' · ')}
-                            </div>
-                          )}
-                          <div style={{ color: '#888', fontSize: 13, marginTop: 2 }}>{entry.courierName} · {fmtDate(entry.createdAt)}</div>
-                        </div>
-                        <div style={{ fontWeight: 800, fontSize: 17, color: entry.kind === 'venta' ? '#f87171' : '#4ade80', whiteSpace: 'nowrap' }}>
-                          {entry.kind === 'venta' ? '+' : '-'}{fmt(entry.amount)}
-                        </div>
-                        {canDeletePayments && entry.kind === 'pago' && (
-                          <button className="btn-danger" style={{ padding: '4px 8px', flexShrink: 0 }} title="Eliminar cobro" onClick={() => void removePayment(entry.id, entry.amount)}>
-                            <Trash2 size={13} />
-                          </button>
-                        )}
-                      </div>
-                      {entry.kind === 'venta' && entry.installments && entry.installments.length > 0 && (
-                        <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #222' }}>
-                          <InstallmentsList installments={entry.installments} total={entry.installmentsTotal ?? entry.installments.length} />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                {statement.sales.length === 0 && statement.payments.length === 0 && (
-                  <p style={{ color: '#666', fontSize: 13 }}>Sin movimientos todavía.</p>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        <AccountDetail
+          key={selected.id}
+          token={token}
+          account={selected}
+          me={me}
+          onClose={() => setSelected(null)}
+          onChanged={(patch) => {
+            if (patch) {
+              setSelected((cur) => (cur ? { ...cur, ...patch } : cur));
+              setAccounts((prev) => prev.map((a) => (a.id === selected.id ? { ...a, ...patch } : a)));
+            }
+            // Saldo, atrasado y cuotas salen de la lista de cuentas: se recalcula con los datos nuevos.
+            fetchClientAccounts(token).then((rows) => {
+              setAccounts(rows);
+              setSelected((cur) => (cur ? rows.find((r) => r.id === cur.id) ?? cur : cur));
+            }).catch(() => {});
+          }}
+        />
       )}
     </div>
   );

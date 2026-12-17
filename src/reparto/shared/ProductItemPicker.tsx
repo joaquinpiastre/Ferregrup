@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, PackageCheck } from 'lucide-react';
 import type { CatalogProduct, StreetOrderItem } from '../types';
 import { buildSearchIndex, searchProducts } from './catalogSearch';
 
@@ -23,6 +23,8 @@ export default function ProductItemPicker({ catalog, items, onItemsChange, van }
   const [quantity, setQuantity] = useState('1');
   const [selectedCode, setSelectedCode] = useState<string | undefined>();
   const [error, setError] = useState('');
+  // Filtro de la búsqueda: todos los productos o solo los que hay (en el negocio o en la camioneta).
+  const [onlyStock, setOnlyStock] = useState(false);
 
   const catalogByCode = useMemo(() => new Map(catalog.map((p) => [p.code, p])), [catalog]);
   const catalogByLowerCode = useMemo(() => new Map(catalog.map((p) => [p.code.toLowerCase(), p])), [catalog]);
@@ -35,8 +37,13 @@ export default function ProductItemPicker({ catalog, items, onItemsChange, van }
   const searchIndex = useMemo(() => buildSearchIndex(catalog), [catalog]);
   const productSuggestions = useMemo(() => {
     if (productQuery.trim().length < 2 || selectedCode) return [];
-    return searchProducts(catalog, searchIndex, productQuery, { limit: 6 });
-  }, [productQuery, catalog, searchIndex, selectedCode]);
+    const has = (p: CatalogProduct) => p.stock > 0 || inVan(p.code) > 0;
+    const found = searchProducts(catalog, searchIndex, productQuery, { limit: 60, keep: onlyStock ? has : undefined });
+    // Primero lo que hay para entregar; después lo que no tiene stock.
+    return [...found.filter(has), ...found.filter((p) => !has(p))].slice(0, 10);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inVan depende de van y del catálogo, que ya están
+  }, [productQuery, catalog, searchIndex, selectedCode, onlyStock, van]);
+  const selectedProduct = selectedCode ? catalogByCode.get(selectedCode) : undefined;
 
   function pickProduct(p: CatalogProduct) {
     setProductQuery(p.description);
@@ -82,14 +89,25 @@ export default function ProductItemPicker({ catalog, items, onItemsChange, van }
         <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           Agregar producto
         </div>
-        <label>Producto</label>
-        <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <label style={{ margin: 0 }}>Producto</label>
+          <div style={{ display: 'flex', gap: 4 }} role="group" aria-label="Filtro de stock">
+            <button type="button" className={!onlyStock ? 'btn-primary' : 'btn-secondary'} style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setOnlyStock(false)}>Todos</button>
+            <button type="button" className={onlyStock ? 'btn-primary' : 'btn-secondary'} style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setOnlyStock(true)}>Solo con stock</button>
+          </div>
+        </div>
+        <div style={{ marginTop: 6 }}>
           <input
             className="input-field"
             placeholder="Buscar en el catálogo o escribir manualmente..."
             value={productQuery}
             onChange={(e) => { setProductQuery(e.target.value); setSelectedCode(undefined); }}
           />
+          {productQuery.trim().length >= 2 && !selectedCode && (
+            <div style={{ color: '#777', fontSize: 11, marginTop: 4 }}>
+              Podés escribir parte del nombre, la marca o el código, en cualquier orden y sin tildes.
+            </div>
+          )}
           {productSuggestions.length > 0 && (
             <div className="card" style={{ padding: 6, marginTop: 6, maxHeight: 260, overflowY: 'auto' }}>
               {productSuggestions.map((p) => (
@@ -126,6 +144,20 @@ export default function ProductItemPicker({ catalog, items, onItemsChange, van }
             <input className="input-field" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
           </div>
         </div>
+        {selectedProduct && (
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: '#10241a', border: '1px solid #1f5135', borderRadius: 10, padding: '10px 12px', marginTop: 10 }}>
+            <PackageCheck size={18} color="#4ade80" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div style={{ minWidth: 0, fontSize: 13 }}>
+              <div style={{ color: '#fff', fontWeight: 700 }}>{selectedProduct.description}</div>
+              <div style={{ color: '#9ca3af', marginTop: 3, display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
+                <span>Código {selectedProduct.code}</span>
+                <span>Precio {fmt(selectedProduct.unitPrice)}</span>
+                <span style={{ color: selectedProduct.stock > 0 ? '#4ade80' : '#f87171' }}>En el negocio: {selectedProduct.stock}</span>
+                {inVan(selectedProduct.code) > 0 && <span style={{ color: '#fb923c' }}>En {vanLabel}: {inVan(selectedProduct.code)}</span>}
+              </div>
+            </div>
+          </div>
+        )}
         {selectedCode && inVan(selectedCode) > 0 && (
           <div style={{ color: '#fb923c', fontSize: 12, marginTop: 8 }}>
             Hay {inVan(selectedCode)} en {vanLabel}: se descuentan de ahí, no del negocio.
@@ -133,7 +165,8 @@ export default function ProductItemPicker({ catalog, items, onItemsChange, van }
         )}
         {!selectedCode && productQuery.trim().length >= 2 && productSuggestions.length === 0 && !catalogByLowerCode.has(productQuery.trim().toLowerCase()) && (
           <div style={{ color: '#facc15', fontSize: 12, marginTop: 8 }}>
-            Elegí el producto de la lista para que descuente stock. Si lo agregás así, queda como producto suelto y no descuenta de ningún lado.
+            {onlyStock ? 'No hay productos con stock que coincidan (tocá "Todos" para ver también los que no tienen). ' : 'No se encontró en el catálogo. '}
+            Si lo agregás así, queda como producto suelto y no descuenta de ningún lado.
           </div>
         )}
         {selectedCode && catalogByCode.get(selectedCode) && catalogByCode.get(selectedCode)!.stock <= 0 && inVan(selectedCode) <= 0 && (

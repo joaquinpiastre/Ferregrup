@@ -161,7 +161,7 @@ export default function AdminShell({ session, onLogout }: Props) {
           {section === 'planificacion' && <PlanificacionPanel token={session.token} />}
           {section === 'mapa' && <MapaVivo token={session.token} />}
           {section === 'historial' && <HistorialPanel token={session.token} />}
-          {section === 'clientes' && <ClientesPanel token={session.token} canDelete />}
+          {section === 'clientes' && <ClientesPanel token={session.token} canDelete me={session.staff} />}
           {section === 'catalogo' && <CatalogoPanel token={session.token} canEdit />}
           {section === 'stock' && <StockPanel token={session.token} />}
           {section === 'camioneta' && <CamionetaPanel token={session.token} />}
@@ -170,7 +170,7 @@ export default function AdminShell({ session, onLogout }: Props) {
           {section === 'estadisticas' && <EstadisticasPanel token={session.token} />}
           {section === 'cobros' && <CobrosPanel session={session} />}
           {section === 'atrasados' && <AtrasadosPanel token={session.token} />}
-          {section === 'cuentas' && <CuentasPanel token={session.token} canDeletePayments />}
+          {section === 'cuentas' && <CuentasPanel token={session.token} me={session.staff} />}
           {section === 'ventas' && <VentasPanel token={session.token} />}
           {section === 'cotizaciones' && <CotizacionesPanel token={session.token} />}
           {section === 'objetivos' && <ObjetivosPanel token={session.token} />}

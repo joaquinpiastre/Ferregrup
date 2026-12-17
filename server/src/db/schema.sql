@@ -624,3 +624,48 @@ alter table payments add column if not exists sale_id text references sales(id) 
 
 -- Ciudad / localidad del cliente (sale en el remito).
 alter table clients add column if not exists city text;
+
+-- ─── Cobros aplicados a cuotas ──────────────────────────────────────────────────
+-- Qué parte de cada cobro le toca a cada cuota. Lo calcula el servidor (collections.ts):
+-- un cobro va primero a la cuota (o la venta) que se eligió al cargarlo; lo que sobra, y los
+-- cobros generales, van a la deuda más vieja sin pagar del cliente. Así un cobro general baja
+-- las cuotas atrasadas y lo pagado de más queda para la próxima cuota.
+-- Se rehace entero cada vez que cambian ventas, cuotas o cobros (ledger_version lo avisa).
+
+create table if not exists installment_payments (
+  payment_id text not null references payments(id) on delete cascade,
+  installment_id text not null references sale_installments(id) on delete cascade,
+  amount numeric(12,2) not null,
+  primary key (payment_id, installment_id)
+);
+
+create index if not exists idx_installment_payments_inst on installment_payments (installment_id);
+
+create table if not exists ledger_version (
+  id integer primary key,
+  v bigint not null default 0,
+  computed bigint not null default -1
+);
+
+insert into ledger_version (id) values (1) on conflict (id) do nothing;
+
+create or replace function bump_ledger_version() returns trigger language plpgsql as $$
+begin
+  update ledger_version set v = v + 1 where id = 1;
+  return null;
+end
+$$;
+
+drop trigger if exists trg_ledger_payments on payments;
+create trigger trg_ledger_payments after insert or update or delete or truncate on payments
+  for each statement execute function bump_ledger_version();
+drop trigger if exists trg_ledger_sales on sales;
+create trigger trg_ledger_sales after insert or update or delete or truncate on sales
+  for each statement execute function bump_ledger_version();
+drop trigger if exists trg_ledger_installments on sale_installments;
+create trigger trg_ledger_installments after insert or update or delete or truncate on sale_installments
+  for each statement execute function bump_ledger_version();
+
+-- Renglones cargados o corregidos a mano desde la cuenta corriente: no movieron stock, así que
+-- si se anula la venta tampoco devuelven nada.
+alter table sale_items add column if not exists no_stock boolean not null default false;

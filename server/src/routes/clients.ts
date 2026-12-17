@@ -5,6 +5,7 @@ import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
 import { itemsJsonAgg, installmentsJsonAgg } from '../db/sqlFragments.js';
 import { addDays, arToday, collectionsChanged, mondayOf } from '../collections.js';
+import { ensureAllocations } from '../allocation.js';
 
 export const clientsRouter = Router();
 
@@ -69,6 +70,7 @@ clientsRouter.get('/clients', requireAuth, async (req, res) => {
 // ─── Cuentas: saldo de los clientes (ventas cargadas - cobros) ─────────────────
 
 clientsRouter.get('/clients/accounts', requireAuth, requireRole('admin', 'repartidor', 'vendedor', 'cobrador'), async (req, res) => {
+  await ensureAllocations();
   const thisWeek = mondayOf(arToday());
   const scope = ownScope(req.user!);
   // Además del saldo, por cliente: cuándo vence su próxima cuota sin cobrar, cuánto tiene
@@ -81,7 +83,7 @@ clientsRouter.get('/clients/accounts', requireAuth, requireRole('admin', 'repart
       from sale_installments si
       join sales s on s.id = si.sale_id
       left join (
-        select installment_id, sum(amount) as paid from payments where installment_id is not null group by installment_id
+        select installment_id, sum(amount) as paid from installment_payments group by installment_id
       ) p on p.installment_id = si.id
       where s.client_id is not null and si.due_date is not null and si.amount - coalesce(p.paid, 0) > 0.005
     ), dues as (
@@ -150,6 +152,7 @@ clientsRouter.get('/clients/:id/balance', requireAuth, async (req, res) => {
 
 clientsRouter.get('/clients/:id/statement', requireAuth, requireRole('admin', 'repartidor', 'vendedor', 'cobrador'), async (req, res) => {
   if (!(await guardClient(req, res))) return;
+  await ensureAllocations();
   const [{ rows: sales }, { rows: payments }] = await Promise.all([
     pool.query(
       `select s.id, s.amount, s.description, s.courier_name as "courierName", s.installments_total as "installmentsTotal",
@@ -159,7 +162,7 @@ clientsRouter.get('/clients/:id/statement', requireAuth, requireRole('admin', 'r
       [req.params.id]
     ),
     pool.query(
-      `select id, amount, method, courier_name as "courierName", installment_id as "installmentId", created_at_ms as "createdAt"
+      `select id, amount, method, courier_name as "courierName", installment_id as "installmentId", notes, created_at_ms as "createdAt"
        from payments where client_id = $1 order by created_at_ms desc`,
       [req.params.id]
     ),
@@ -178,7 +181,8 @@ clientsRouter.get('/clients/:id/statement', requireAuth, requireRole('admin', 'r
 const clientSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  address: z.string().min(1),
+  // Ningún dato es obligatorio salvo el nombre: se van completando de a poco.
+  address: z.string().trim().max(200).default(''),
   phone: z.string().optional(),
   notes: z.string().optional(),
   type: z.enum(['cliente', 'taller']).default('cliente'),
@@ -190,17 +194,6 @@ const clientSchema = z.object({
   // Solo el admin: cobrador asignado.
   collectorId: z.string().nullable().optional(),
 });
-
-/** Datos obligatorios de un cliente nuevo: DNI/CUIT, teléfono, domicilio y ciudad. */
-function missingClientData(c: { address?: string; phone?: string; dni?: string | null; city?: string | null }): string[] {
-  const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '').length;
-  const out: string[] = [];
-  if (digits(c.dni) < 7) out.push('DNI o CUIT');
-  if (digits(c.phone) < 6) out.push('teléfono');
-  if (!(c.address ?? '').trim() || (c.address ?? '').trim().toLowerCase() === 'sin domicilio') out.push('domicilio');
-  if (!(c.city ?? '').trim()) out.push('ciudad');
-  return out;
-}
 
 async function checkExtras(user: AuthClaims, c: { zoneId?: string | null; collectorId?: string | null }): Promise<string | null> {
   if (c.zoneId && !(await zoneExists(c.zoneId))) return 'La zona elegida no existe.';
@@ -225,14 +218,6 @@ clientsRouter.post('/clients', requireAuth, requireRole('admin', 'repartidor', '
     return;
   }
   const { rows: existing } = await pool.query(`select seller_id, collector_id, zone_id, dni, city from clients where id = $1`, [c.id]);
-  // Un cliente nuevo tiene que venir con sus datos completos.
-  if (!existing[0]) {
-    const missing = missingClientData(c);
-    if (missing.length) {
-      res.status(400).json({ error: `Faltan datos del cliente: ${missing.join(', ')}.` });
-      return;
-    }
-  }
   if (existing[0] && user.role !== 'admin' && existing[0].seller_id !== user.sub) {
     res.status(403).json({ error: NOT_YOURS });
     return;

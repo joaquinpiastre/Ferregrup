@@ -89,9 +89,9 @@ export default function CobradorShell({ session, onLogout }: Props) {
           {section !== 'home' && <h1 style={{ fontSize: 26, fontWeight: 700, color: '#fff', marginBottom: 20 }}>{TITLES[section]}</h1>}
           {section === 'home' && <Inicio session={session} onNavigate={setSection} />}
           {section === 'cobros' && <CobrosForm session={session} />}
-          {section === 'cuentas' && <CuentasPanel token={session.token} />}
+          {section === 'cuentas' && <CuentasPanel token={session.token} me={session.staff} />}
           {section === 'atrasados' && <AtrasadosPanel token={session.token} />}
-          {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} readOnly />}
+          {section === 'clientes' && <ClientesPanel token={session.token} canDelete={false} readOnly me={session.staff} />}
         </div>
       </main>
     </div>
