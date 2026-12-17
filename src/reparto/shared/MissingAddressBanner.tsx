@@ -23,20 +23,23 @@ export default function MissingAddressBanner({ token, client, canEdit, onSaved }
   const [city, setCity] = useState(client.city ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   if (!lacksAddress(client)) return null;
 
   async function save() {
     const a = address.trim();
     const c = city.trim();
-    if (!a) {
-      setError('Escribí la calle y el número.');
+    // Se guarda lo que haya: la calle sola, la ciudad sola o las dos.
+    if (!a && !c) {
+      setError('Escribí la calle y el número, o al menos la ciudad.');
       return;
     }
     setSaving(true);
     setError('');
     try {
-      await updateClient(token, client.id, { address: a, ...(c ? { city: c } : {}) });
-      onSaved?.(a, c || null);
+      await updateClient(token, client.id, { ...(a ? { address: a } : {}), ...(c ? { city: c } : {}) });
+      onSaved?.(a || (client.address ?? ''), c || null);
+      if (!a) setNotice('Ciudad guardada. Cuando tengas la calle y el número, cargalos acá.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar la dirección.');
     } finally {
@@ -59,11 +62,12 @@ export default function MissingAddressBanner({ token, client, canEdit, onSaved }
           <input className="input-field" style={{ flex: '2 1 200px' }} placeholder="Calle y número" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Dirección" />
           <input className="input-field" style={{ flex: '1 1 140px' }} placeholder="Ciudad" value={city} onChange={(e) => setCity(e.target.value)} aria-label="Ciudad" />
           <button type="button" className="btn-primary" style={{ background: '#f59e0b', color: '#111' }} disabled={saving} onClick={() => void save()}>
-            {saving ? 'Guardando…' : 'Guardar dirección'}
+            {saving ? 'Guardando…' : 'Guardar'}
           </button>
         </div>
       )}
       {error && <div style={{ color: '#fca5a5', fontSize: 13, marginTop: 6 }}>{error}</div>}
+      {notice && !error && <div style={{ color: '#86efac', fontSize: 13, marginTop: 6 }}>{notice}</div>}
     </div>
   );
 }
