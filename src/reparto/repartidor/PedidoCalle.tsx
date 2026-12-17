@@ -44,6 +44,8 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
   const [unitPrice, setUnitPrice] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [selectedCode, setSelectedCode] = useState<string | undefined>();
+  // Filtro de la búsqueda: todos los productos o solo los que hay (en el negocio o en la camioneta).
+  const [onlyStock, setOnlyStock] = useState(false);
 
   const clientSuggestions = useMemo(() => {
     const q = clientQuery.trim().toLowerCase();
@@ -53,9 +55,13 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
 
   const searchIndex = useMemo(() => buildSearchIndex(catalog), [catalog]);
   const productSuggestions = useMemo(() => {
-    if (productQuery.trim().length < 2) return [];
-    return searchProducts(catalog, searchIndex, productQuery, { limit: 6 });
-  }, [productQuery, catalog, searchIndex]);
+    if (productQuery.trim().length < 2 || selectedCode) return [];
+    const has = (p: CatalogProduct) => p.stock > 0 || (p.vanQuantity ?? 0) > 0;
+    const found = searchProducts(catalog, searchIndex, productQuery, { limit: 60, keep: onlyStock ? has : undefined });
+    // Primero lo que hay para entregar; después lo que no tiene stock.
+    return [...found.filter(has), ...found.filter((p) => !has(p))].slice(0, 10);
+  }, [productQuery, catalog, searchIndex, onlyStock, selectedCode]);
+  const selectedProduct = selectedCode ? catalog.find((p) => p.code === selectedCode) : undefined;
 
   const nearbyClients = useMemo(() => {
     if (!streetLabel.trim()) return [];
@@ -206,23 +212,49 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
 
       <div className="card">
         <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Agregar producto</div>
-        <label>Producto</label>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+          <label style={{ margin: 0 }}>Producto</label>
+          <div style={{ display: 'flex', gap: 4 }} role="group" aria-label="Filtro de stock">
+            <button type="button" className={!onlyStock ? 'btn-primary' : 'btn-secondary'} style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setOnlyStock(false)}>Todos</button>
+            <button type="button" className={onlyStock ? 'btn-primary' : 'btn-secondary'} style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setOnlyStock(true)}>Solo con stock</button>
+          </div>
+        </div>
         <div style={{ position: 'relative' }}>
           <input className="input-field" placeholder="Buscar en el catálogo o escribir manualmente..." value={productQuery}
             onChange={(e) => { setProductQuery(e.target.value); setSelectedCode(undefined); }} />
           {productSuggestions.length > 0 && (
             <div className="card" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, padding: 6, marginTop: 4 }}>
               {productSuggestions.map((p) => (
-                <div key={p.code} onClick={() => pickProduct(p)} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 6, cursor: 'pointer' }}
+                <div key={p.code} onClick={() => pickProduct(p)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 6, cursor: 'pointer' }}
                   onMouseEnter={(e) => (e.currentTarget.style.background = '#2d2d2d')}
                   onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}>
-                  <span style={{ color: '#fff', fontSize: 13 }}>{p.description}</span>
-                  <span style={{ color: '#FE4806', fontWeight: 600, fontSize: 13 }}>{fmt(p.unitPrice)}</span>
+                  <span style={{ color: '#fff', fontSize: 13, flex: 1, minWidth: 0 }}>{p.description}</span>
+                  {(p.vanQuantity ?? 0) > 0 && <span className="badge badge-orange" style={{ flexShrink: 0 }}>Camioneta: {p.vanQuantity}</span>}
+                  {p.stock <= 0
+                    ? <span className="badge badge-red" style={{ flexShrink: 0 }}>Sin stock</span>
+                    : <span className="badge badge-green" style={{ flexShrink: 0 }}>Stock: {p.stock}</span>}
+                  <span style={{ color: '#FE4806', fontWeight: 600, fontSize: 13, flexShrink: 0 }}>{fmt(p.unitPrice)}</span>
                 </div>
               ))}
             </div>
           )}
         </div>
+        {productQuery.trim().length >= 2 && !selectedCode && productSuggestions.length === 0 && (
+          <div style={{ color: '#facc15', fontSize: 12, marginTop: 6 }}>
+            {onlyStock ? 'No hay productos con stock que coincidan (tocá "Todos" para ver también los que no tienen).' : 'No se encontró en el catálogo: se agrega como producto suelto.'}
+          </div>
+        )}
+        {selectedProduct && (
+          <div style={{ background: '#10241a', border: '1px solid #1f5135', borderRadius: 10, padding: '10px 12px', marginTop: 10, fontSize: 13 }}>
+            <div style={{ color: '#fff', fontWeight: 700 }}>{selectedProduct.description}</div>
+            <div style={{ color: '#9ca3af', marginTop: 3, display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
+              <span>Código {selectedProduct.code}</span>
+              <span>Precio {fmt(selectedProduct.unitPrice)}</span>
+              <span style={{ color: selectedProduct.stock > 0 ? '#4ade80' : '#f87171' }}>En el negocio: {selectedProduct.stock}</span>
+              {(selectedProduct.vanQuantity ?? 0) > 0 && <span style={{ color: '#fb923c' }}>En tu camioneta: {selectedProduct.vanQuantity}</span>}
+            </div>
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
           <div>
             <label>Precio unitario</label>

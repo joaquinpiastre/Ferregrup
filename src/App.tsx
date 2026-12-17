@@ -13,6 +13,7 @@ const RepartidorShell = lazy(() => import('./reparto/repartidor/RepartidorShell'
 const VendedorShell = lazy(() => import('./reparto/vendedor/VendedorShell'));
 const CobradorShell = lazy(() => import('./reparto/cobrador/CobradorShell'));
 const TransporteShell = lazy(() => import('./reparto/transporte/TransporteShell'));
+const UpdateBanner = lazy(() => import('./reparto/shared/UpdateBanner'));
 
 // El sitio público es la tienda online y el sistema de gestión vive en /panel. Quien ya tiene la
 // sesión del panel abierta y abre la raíz va directo al panel (así los repartidores siguen entrando
@@ -26,6 +27,7 @@ export default function App() {
   if (path === '/panel' || path.startsWith('/panel/')) {
     return (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#111' }} />}>
+        <UpdateBanner />
         <Panel session={session} setSession={setSession} />
       </Suspense>
     );
