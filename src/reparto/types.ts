@@ -250,6 +250,8 @@ export interface SaleInstallment {
   amount: number;
   dueDate?: string;
   paid: number;
+  /** Cobros aplicados a esta cuota (cuánto de cada uno). */
+  payments?: { paymentId: string; amount: number; createdAt: number }[];
 }
 
 export interface Sale {
@@ -313,6 +315,7 @@ export interface ClientStatementEntry {
   amount: number;
   createdAt: number;
   courierName: string;
+  courierId?: string;
   description?: string;
   method?: PaymentMethod;
   items?: StreetOrderItem[];

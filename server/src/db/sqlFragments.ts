@@ -43,7 +43,12 @@ export const installmentsJsonAgg = `
          'number', si.number,
          'amount', si.amount,
          'dueDate', si.due_date,
-         'paid', coalesce((select sum(ip.amount) from installment_payments ip where ip.installment_id = si.id), 0)
+         'paid', coalesce((select sum(ip.amount) from installment_payments ip where ip.installment_id = si.id), 0),
+         'payments', coalesce((
+           select json_agg(json_build_object('paymentId', ip.payment_id, 'amount', ip.amount, 'createdAt', p.created_at_ms) order by p.created_at_ms)
+           from installment_payments ip join payments p on p.id = ip.payment_id
+           where ip.installment_id = si.id
+         ), '[]'::json)
        ) order by si.number
      )
      from sale_installments si where si.sale_id = s.id),

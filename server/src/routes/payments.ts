@@ -148,13 +148,16 @@ paymentsRouter.patch('/payments/:id', requireAuth, requireRole('admin'), async (
   res.json({ ok: true });
 });
 
-paymentsRouter.delete('/payments/:id', requireAuth, requireRole('admin'), async (req, res) => {
+// Borrar un cobro: el administrador y el cobrador cualquiera; vendedores y repartidores, solo los que cargaron ellos.
+paymentsRouter.delete('/payments/:id', requireAuth, requireRole('admin', 'cobrador', 'vendedor', 'repartidor'), async (req, res) => {
+  const anyPayment = req.user!.role === 'admin' || req.user!.role === 'cobrador';
   const { rows } = await pool.query(
-    `delete from payments where id = $1 returning client_name as "clientName", courier_name as "courierName", amount`,
-    [req.params.id]
+    `delete from payments where id = $1 ${anyPayment ? '' : 'and courier_id = $2'}
+     returning client_name as "clientName", courier_name as "courierName", amount`,
+    anyPayment ? [req.params.id] : [req.params.id, req.user!.sub]
   );
   if (rows.length === 0) {
-    res.status(404).json({ error: 'Cobro no encontrado.' });
+    res.status(anyPayment ? 404 : 403).json({ error: anyPayment ? 'Cobro no encontrado.' : 'Solo podés borrar los cobros que cargaste vos.' });
     return;
   }
   collectionsChanged();

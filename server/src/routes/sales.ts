@@ -343,24 +343,42 @@ salesRouter.delete('/sales/:id', requireAuth, requireRole('admin'), async (req, 
 // devuelve); uno nuevo o cambiado queda marcado como "sin stock".
 
 /** Reemplaza las cuotas de una venta (conserva el id de cada número de cuota). Devuelve cuántas quedaron. */
-async function writeInstallments(client: PoolClient, saleId: string, installments: { amount: number; dueDate: string }[]): Promise<number> {
-  const { rows: oldInst } = await client.query(`select number from sale_installments where sale_id = $1`, [saleId]);
-  const n = installments.length;
-  await client.query(`delete from sale_installments where sale_id = $1 and number > $2`, [saleId, n]);
-  const existing = new Set(oldInst.map((r) => Number(r.number)));
-  for (let i = 0; i < n; i++) {
-    const inst = installments[i];
-    if (existing.has(i + 1)) {
-      await client.query(`update sale_installments set amount = $3, due_date = $4 where sale_id = $1 and number = $2`, [saleId, i + 1, inst.amount, inst.dueDate]);
+/**
+ * Guarda las cuotas de una venta respetando cuál es cuál: cada cuota que ya existía
+ * (por su id) conserva su id aunque cambie de número, así los cobros hechos a esa cuota
+ * siguen en esa cuota. Las que no vienen se borran (sus cobros pasan a ser generales).
+ * Sin ids (pantalla vieja) se identifican por posición, como antes.
+ */
+async function writeInstallments(client: PoolClient, saleId: string, installments: { id?: string; amount: number; dueDate: string }[]): Promise<number> {
+  const { rows: oldInst } = await client.query(`select id, number from sale_installments where sale_id = $1`, [saleId]);
+  const oldIds = new Set<string>(oldInst.map((r) => String(r.id)));
+  const byNumber = new Map<number, string>(oldInst.map((r) => [Number(r.number), String(r.id)]));
+  const withIds = installments.some((i) => i.id);
+  const ids = installments.map((inst, k) =>
+    withIds ? (inst.id && oldIds.has(inst.id) ? inst.id : null) : byNumber.get(k + 1) ?? null
+  );
+  const keep = new Set(ids.filter((x): x is string => !!x));
+  const drop = [...oldIds].filter((id) => !keep.has(id));
+  if (drop.length) await client.query(`delete from sale_installments where id = any($1::text[])`, [drop]);
+  // Números provisorios negativos para poder renumerar sin chocar con unique (sale_id, number).
+  if (keep.size) await client.query(`update sale_installments set number = -number - 100000 where id = any($1::text[])`, [[...keep]]);
+  const used = new Set(keep);
+  for (let k = 0; k < installments.length; k++) {
+    const inst = installments[k];
+    const id = ids[k];
+    if (id) {
+      await client.query(`update sale_installments set number = $2, amount = $3, due_date = $4 where id = $1`, [id, k + 1, inst.amount, inst.dueDate]);
     } else {
+      let newId = `${saleId}-c${k + 1}`;
+      if (used.has(newId)) newId = `${newId}-${Date.now().toString(36)}${k}`;
+      used.add(newId);
       await client.query(
-        `insert into sale_installments (id, sale_id, number, amount, due_date) values ($1,$2,$3,$4,$5)
-         on conflict (id) do update set amount = excluded.amount, due_date = excluded.due_date`,
-        [`${saleId}-c${i + 1}`, saleId, i + 1, inst.amount, inst.dueDate]
+        `insert into sale_installments (id, sale_id, number, amount, due_date) values ($1,$2,$3,$4,$5)`,
+        [newId, saleId, k + 1, inst.amount, inst.dueDate]
       );
     }
   }
-  return n;
+  return installments.length;
 }
 
 const saleEditSchema = z.object({
@@ -376,6 +394,7 @@ const saleEditSchema = z.object({
   amount: z.number().nonnegative().optional(),
   // Vacío = sin cuotas.
   installments: z.array(z.object({
+    id: z.string().max(120).optional(),
     amount: z.number().positive(),
     dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   })).max(120),
@@ -465,6 +484,7 @@ salesRouter.patch('/sales/:id', requireAuth, requireRole('admin'), async (req, r
 
 const installmentsEditSchema = z.object({
   installments: z.array(z.object({
+    id: z.string().max(120).optional(),
     amount: z.number().positive(),
     dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   })).max(120),

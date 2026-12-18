@@ -162,7 +162,7 @@ clientsRouter.get('/clients/:id/statement', requireAuth, requireRole('admin', 'r
       [req.params.id]
     ),
     pool.query(
-      `select id, amount, method, courier_name as "courierName", installment_id as "installmentId", notes, created_at_ms as "createdAt"
+      `select id, amount, method, courier_id as "courierId", courier_name as "courierName", installment_id as "installmentId", notes, created_at_ms as "createdAt"
        from payments where client_id = $1 order by created_at_ms desc`,
       [req.params.id]
     ),

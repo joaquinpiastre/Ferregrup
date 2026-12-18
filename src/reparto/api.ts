@@ -560,14 +560,14 @@ export async function updateSale(
     date: string;
     items: { code?: string | null; description: string; quantity: number; unitPrice: number }[];
     amount?: number;
-    installments: { amount: number; dueDate: string }[];
+    installments: { id?: string; amount: number; dueDate: string }[];
   }
 ): Promise<void> {
   await request(`/sales/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(edit) }, token);
 }
 
 /** Cambiar las cuotas de una venta (admin y cobrador): cantidad, montos y fechas; el total no cambia. */
-export async function updateInstallments(token: string, saleId: string, installments: { amount: number; dueDate: string }[]): Promise<void> {
+export async function updateInstallments(token: string, saleId: string, installments: { id?: string; amount: number; dueDate: string }[]): Promise<void> {
   await request(`/sales/${encodeURIComponent(saleId)}/installments`, { method: 'PATCH', body: JSON.stringify({ installments }) }, token);
 }
 
