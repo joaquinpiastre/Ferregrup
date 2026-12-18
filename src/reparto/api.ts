@@ -566,6 +566,16 @@ export async function updateSale(
   await request(`/sales/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(edit) }, token);
 }
 
+/** Cambiar las cuotas de una venta (admin y cobrador): cantidad, montos y fechas; el total no cambia. */
+export async function updateInstallments(token: string, saleId: string, installments: { amount: number; dueDate: string }[]): Promise<void> {
+  await request(`/sales/${encodeURIComponent(saleId)}/installments`, { method: 'PATCH', body: JSON.stringify({ installments }) }, token);
+}
+
+/** Correr los vencimientos sin pagar de un cliente: la próxima cuota pasa a `firstDueDate` y las demás se corren lo mismo. */
+export async function rescheduleClient(token: string, clientId: string, firstDueDate: string): Promise<{ moved: number; days: number }> {
+  return request(`/clients/${encodeURIComponent(clientId)}/reschedule`, { method: 'POST', body: JSON.stringify({ firstDueDate }) }, token);
+}
+
 export async function deleteSale(token: string, id: string): Promise<void> {
   await request(`/sales/${encodeURIComponent(id)}`, { method: 'DELETE' }, token);
 }

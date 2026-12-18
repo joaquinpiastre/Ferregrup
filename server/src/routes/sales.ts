@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
@@ -341,6 +342,27 @@ salesRouter.delete('/sales/:id', requireAuth, requireRole('admin'), async (req, 
 // corresponde. Un renglón que queda igual conserva lo que descontó (si se anula la venta, lo
 // devuelve); uno nuevo o cambiado queda marcado como "sin stock".
 
+/** Reemplaza las cuotas de una venta (conserva el id de cada número de cuota). Devuelve cuántas quedaron. */
+async function writeInstallments(client: PoolClient, saleId: string, installments: { amount: number; dueDate: string }[]): Promise<number> {
+  const { rows: oldInst } = await client.query(`select number from sale_installments where sale_id = $1`, [saleId]);
+  const n = installments.length;
+  await client.query(`delete from sale_installments where sale_id = $1 and number > $2`, [saleId, n]);
+  const existing = new Set(oldInst.map((r) => Number(r.number)));
+  for (let i = 0; i < n; i++) {
+    const inst = installments[i];
+    if (existing.has(i + 1)) {
+      await client.query(`update sale_installments set amount = $3, due_date = $4 where sale_id = $1 and number = $2`, [saleId, i + 1, inst.amount, inst.dueDate]);
+    } else {
+      await client.query(
+        `insert into sale_installments (id, sale_id, number, amount, due_date) values ($1,$2,$3,$4,$5)
+         on conflict (id) do update set amount = excluded.amount, due_date = excluded.due_date`,
+        [`${saleId}-c${i + 1}`, saleId, i + 1, inst.amount, inst.dueDate]
+      );
+    }
+  }
+  return n;
+}
+
 const saleEditSchema = z.object({
   description: z.string().trim().max(300).nullable(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -419,22 +441,7 @@ salesRouter.patch('/sales/:id', requireAuth, requireRole('admin'), async (req, r
       );
     }
 
-    const { rows: oldInst } = await client.query(`select number from sale_installments where sale_id = $1`, [req.params.id]);
-    const n = e.installments.length;
-    await client.query(`delete from sale_installments where sale_id = $1 and number > $2`, [req.params.id, n]);
-    const existing = new Set(oldInst.map((r) => Number(r.number)));
-    for (let i = 0; i < n; i++) {
-      const inst = e.installments[i];
-      if (existing.has(i + 1)) {
-        await client.query(`update sale_installments set amount = $3, due_date = $4 where sale_id = $1 and number = $2`, [req.params.id, i + 1, inst.amount, inst.dueDate]);
-      } else {
-        await client.query(
-          `insert into sale_installments (id, sale_id, number, amount, due_date) values ($1,$2,$3,$4,$5)
-           on conflict (id) do update set amount = excluded.amount, due_date = excluded.due_date`,
-          [`${req.params.id}-c${i + 1}`, req.params.id, i + 1, inst.amount, inst.dueDate]
-        );
-      }
-    }
+    const n = await writeInstallments(client, req.params.id, e.installments);
     await client.query(
       `update sales set amount = $2, description = $3, installments_total = $4, created_at_ms = $5 where id = $1`,
       [req.params.id, total, e.description || null, n || null, createdAt]
@@ -450,6 +457,92 @@ salesRouter.patch('/sales/:id', requireAuth, requireRole('admin'), async (req, r
   await logActivity(req.user!, 'sale.update',
     `Corrigió una venta de ${clientName} desde la cuenta corriente: ahora es de ${total}${e.installments.length ? ` en ${e.installments.length} cuotas` : ' sin cuotas'} (sin mover stock)`);
   res.json({ ok: true, amount: total });
+});
+
+// ─── Cuotas: cambiarlas o correr los vencimientos (admin y cobrador) ───────────
+// Para acomodar el plan de pago de un cliente (otra cantidad de cuotas, otros montos u otras
+// fechas) sin tocar los productos ni el total de la venta.
+
+const installmentsEditSchema = z.object({
+  installments: z.array(z.object({
+    amount: z.number().positive(),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })).max(120),
+});
+
+salesRouter.patch('/sales/:id/installments', requireAuth, requireRole('admin', 'cobrador'), async (req, res) => {
+  const parsed = installmentsEditSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Datos inválidos: cada cuota necesita monto y fecha.' });
+    return;
+  }
+  const list = parsed.data.installments;
+  const client = await pool.connect();
+  let sale: { client_name: string; amount: string };
+  try {
+    await client.query('begin');
+    const { rows } = await client.query(`select client_name, amount from sales where id = $1 for update`, [req.params.id]);
+    if (!rows[0]) {
+      await client.query('rollback');
+      res.status(404).json({ error: 'Venta no encontrada.' });
+      return;
+    }
+    sale = rows[0];
+    const total = Number(sale.amount);
+    const instTotal = Math.round(list.reduce((s, i) => s + i.amount, 0) * 100) / 100;
+    if (list.length && Math.abs(instTotal - total) > 1) {
+      await client.query('rollback');
+      res.status(400).json({ error: `Las cuotas suman ${instTotal} y la venta ${total}: tienen que dar lo mismo.` });
+      return;
+    }
+    const n = await writeInstallments(client, req.params.id, list);
+    await client.query(`update sales set installments_total = $2 where id = $1`, [req.params.id, n || null]);
+    await client.query('commit');
+  } catch (err) {
+    await client.query('rollback');
+    throw err;
+  } finally {
+    client.release();
+  }
+  collectionsChanged();
+  await logActivity(req.user!, 'sale.installments',
+    `Cambió las cuotas de una venta de ${sale.client_name}: ${list.length ? `${list.length} cuotas, la primera el ${list[0].dueDate}` : 'sin cuotas'}`);
+  res.json({ ok: true });
+});
+
+// Correr los vencimientos: la cuota sin pagar más vieja del cliente pasa a la fecha elegida y
+// todas las otras sin pagar se corren lo mismo (mantienen la distancia entre ellas). Las pagadas
+// no se tocan.
+const rescheduleSchema = z.object({ firstDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
+
+salesRouter.post('/clients/:id/reschedule', requireAuth, requireRole('admin', 'cobrador'), async (req, res) => {
+  const parsed = rescheduleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Elegí la fecha de la próxima cuota.' });
+    return;
+  }
+  await ensureAllocations();
+  const { rows: open } = await pool.query(
+    `select si.id, si.due_date::text as "dueDate"
+     from sale_installments si join sales s on s.id = si.sale_id
+     where s.client_id = $1 and si.due_date is not null
+       and si.amount - coalesce((select sum(ip.amount) from installment_payments ip where ip.installment_id = si.id), 0) > 0.005
+     order by si.due_date`,
+    [req.params.id]
+  );
+  if (open.length === 0) {
+    res.status(400).json({ error: 'Este cliente no tiene cuotas sin pagar para correr.' });
+    return;
+  }
+  const shift = Math.round((Date.parse(`${parsed.data.firstDueDate}T00:00:00Z`) - Date.parse(`${open[0].dueDate}T00:00:00Z`)) / 86400000);
+  if (shift !== 0) {
+    await pool.query(`update sale_installments set due_date = due_date + $2::int where id = any($1::text[])`, [open.map((r) => r.id), shift]);
+  }
+  collectionsChanged();
+  const { rows: c } = await pool.query(`select name from clients where id = $1`, [req.params.id]);
+  await logActivity(req.user!, 'client.reschedule',
+    `Corrió ${open.length} cuotas sin pagar de ${c[0]?.name ?? 'un cliente'} ${Math.abs(shift)} días ${shift >= 0 ? 'para adelante' : 'para atrás'} (la próxima vence el ${parsed.data.firstDueDate})`);
+  res.json({ ok: true, moved: open.length, days: shift });
 });
 
 // ─── Entregas (Transporte) ───────────────────────────────────────────────────────

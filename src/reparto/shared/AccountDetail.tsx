@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { X, Banknote, ShoppingCart, UserRound, Trash2, Phone, IdCard, MapPin, Pencil, Plus, Wallet, Save } from 'lucide-react';
+import { X, Banknote, ShoppingCart, UserRound, Trash2, Phone, IdCard, MapPin, Pencil, Plus, Wallet, Save, CalendarClock, ListOrdered } from 'lucide-react';
 import {
   createManualSale, createPayment, deletePayment, deleteSale, fetchCatalog, fetchClientStatement, fetchStaffList,
-  updateClient, updatePayment, updateSale,
+  rescheduleClient, updateClient, updateInstallments, updatePayment, updateSale,
 } from '../api';
 import InstallmentsList from './InstallmentsList';
 import MissingAddressBanner from './MissingAddressBanner';
@@ -71,12 +71,14 @@ function Overlay({ title, onClose, children }: { title: string; onClose: () => v
 
 export default function AccountDetail({ token, account, me, onClose, onChanged }: Props) {
   const [statement, setStatement] = useState<ClientStatement | null>(null);
-  const [mode, setMode] = useState<null | 'cobro' | 'datos'>(null);
-  const [editSale, setEditSale] = useState<ClientStatementEntry | 'nueva' | null>(null);
+  const [mode, setMode] = useState<null | 'cobro' | 'datos' | 'correr'>(null);
+  const [editSale, setEditSale] = useState<{ sale: ClientStatementEntry | null; onlyInstallments: boolean } | null>(null);
   const [editPayment, setEditPayment] = useState<ClientStatementEntry | null>(null);
   const [notice, setNotice] = useState('');
   const isAdmin = me.role === 'admin';
   const canCollect = me.role === 'admin' || me.role === 'cobrador' || me.role === 'repartidor' || me.role === 'vendedor';
+  // Las cuotas (cantidad, montos, fechas) las acomodan el administrador y el cobrador.
+  const canEditInstallments = isAdmin || me.role === 'cobrador';
   const canEditClient = isAdmin || ((me.role === 'repartidor' || me.role === 'vendedor') && account.sellerId === me.id);
 
   function loadStatement() {
@@ -107,16 +109,16 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
     }
   }
 
-  // La cuota más vieja sin pagar: ahí va un cobro general.
-  const nextOpen = useMemo(() => {
-    if (!statement) return null;
+  // Cuotas sin pagar, de la más vieja a la más nueva (un cobro general va a la primera).
+  const openList = useMemo<OpenInstallment[]>(() => {
+    if (!statement) return [];
     const open = statement.sales.flatMap((s) =>
       (s.installments ?? [])
         .filter((i) => i.amount - i.paid > 0.5)
-        .map((i) => ({ ...i, total: s.installmentsTotal ?? (s.installments ?? []).length }))
+        .map((i) => ({ ...i, total: s.installmentsTotal ?? (s.installments ?? []).length, saleLabel: s.description || (s.items?.[0]?.description ?? 'Venta'), saleDay: dayOf(s.createdAt) }))
     );
     open.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
-    return open[0] ?? null;
+    return open;
   }, [statement]);
 
   const entries = statement
@@ -156,8 +158,13 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
               <Pencil size={16} /> Editar datos del cliente
             </button>
           )}
+          {canEditInstallments && openList.length > 0 && (
+            <button className="btn-secondary" style={{ padding: '10px 16px', fontSize: 15 }} onClick={() => { setNotice(''); setMode(mode === 'correr' ? null : 'correr'); }}>
+              <CalendarClock size={16} /> Correr vencimientos
+            </button>
+          )}
           {isAdmin && (
-            <button className="btn-secondary" style={{ padding: '10px 16px', fontSize: 15 }} onClick={() => { setNotice(''); setEditSale('nueva'); }}>
+            <button className="btn-secondary" style={{ padding: '10px 16px', fontSize: 15 }} onClick={() => { setNotice(''); setEditSale({ sale: null, onlyInstallments: false }); }}>
               <Plus size={16} /> Cargar venta o deuda (sin stock)
             </button>
           )}
@@ -169,9 +176,18 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
             token={token}
             account={account}
             me={me}
-            nextOpen={nextOpen}
+            openList={openList}
             onCancel={() => setMode(null)}
             onSaved={(amount) => { setMode(null); changed(`Cobro de ${fmt(amount)} registrado.`); }}
+          />
+        )}
+        {mode === 'correr' && (
+          <RescheduleForm
+            token={token}
+            account={account}
+            openList={openList}
+            onCancel={() => setMode(null)}
+            onSaved={(message) => { setMode(null); changed(message); }}
           />
         )}
         {mode === 'datos' && (
@@ -209,7 +225,7 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
         </div>
         <div style={{ color: '#ddd', fontSize: 17, fontWeight: 700, marginBottom: 4 }}>Movimientos (compras y cobros, del más nuevo al más viejo)</div>
         <div style={{ color: '#888', fontSize: 13, marginBottom: 12 }}>
-          Cada cobro paga primero la cuota más vieja sin pagar; lo que sobra pasa a la siguiente.
+          Un cobro general paga primero la cuota más vieja sin pagar; si se elige una cuota, va a esa. Lo que sobra pasa a la siguiente.
         </div>
 
         {!statement ? (
@@ -235,14 +251,9 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
                   <div style={{ fontWeight: 800, fontSize: 17, color: entry.kind === 'venta' ? '#f87171' : '#4ade80', whiteSpace: 'nowrap' }}>
                     {entry.kind === 'venta' ? '+' : '-'}{fmt(entry.amount)}
                   </div>
-                  {isAdmin && (
-                    <button
-                      className="btn-secondary"
-                      style={{ padding: '5px 9px', flexShrink: 0 }}
-                      title={entry.kind === 'venta' ? 'Editar venta' : 'Editar cobro'}
-                      aria-label={entry.kind === 'venta' ? 'Editar venta' : 'Editar cobro'}
-                      onClick={() => { setNotice(''); if (entry.kind === 'venta') setEditSale(entry); else setEditPayment(entry); }}
-                    >
+                  {isAdmin && entry.kind === 'pago' && (
+                    <button className="btn-secondary" style={{ padding: '5px 9px', flexShrink: 0 }} title="Editar cobro" aria-label="Editar cobro"
+                      onClick={() => { setNotice(''); setEditPayment(entry); }}>
                       <Pencil size={14} />
                     </button>
                   )}
@@ -257,6 +268,20 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
                     <InstallmentsList installments={entry.installments} total={entry.installmentsTotal ?? entry.installments.length} />
                   </div>
                 )}
+                {entry.kind === 'venta' && (canEditInstallments || isAdmin) && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+                    {canEditInstallments && (
+                      <button className="btn-secondary" style={{ padding: '6px 12px', fontSize: 13 }} onClick={() => { setNotice(''); setEditSale({ sale: entry, onlyInstallments: true }); }}>
+                        <ListOrdered size={14} /> {entry.installments && entry.installments.length > 0 ? 'Editar cuotas' : 'Armar cuotas'}
+                      </button>
+                    )}
+                    {isAdmin && (
+                      <button className="btn-secondary" style={{ padding: '6px 12px', fontSize: 13 }} onClick={() => { setNotice(''); setEditSale({ sale: entry, onlyInstallments: false }); }}>
+                        <Pencil size={14} /> Editar venta
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
             {entries.length === 0 && <p style={{ color: '#666', fontSize: 13 }}>Sin movimientos todavía.</p>}
@@ -269,7 +294,8 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
           token={token}
           account={account}
           me={me}
-          sale={editSale === 'nueva' ? null : editSale}
+          sale={editSale.sale}
+          onlyInstallments={editSale.onlyInstallments}
           onCancel={() => setEditSale(null)}
           onSaved={(message) => { setEditSale(null); changed(message); }}
         />
@@ -288,11 +314,25 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
 
 // ─── Registrar un cobro ─────────────────────────────────────────────────────────
 
-function PaymentForm({ token, account, me, nextOpen, onCancel, onSaved }: {
+interface OpenInstallment {
+  id: string;
+  number: number;
+  total: number;
+  dueDate?: string;
+  amount: number;
+  paid: number;
+  saleLabel: string;
+  saleDay: string;
+}
+
+const instLabel = (i: OpenInstallment) =>
+  `Cuota ${i.number}/${i.total}${i.dueDate ? ` · vence ${fmtDay(i.dueDate)}` : ''} · debe ${fmt(i.amount - i.paid)} · ${i.saleLabel} (${fmtDay(i.saleDay)})`;
+
+function PaymentForm({ token, account, me, openList, onCancel, onSaved }: {
   token: string;
   account: ClientAccount;
   me: Props['me'];
-  nextOpen: { number: number; total: number; dueDate?: string; amount: number; paid: number } | null;
+  openList: OpenInstallment[];
   onCancel: () => void;
   onSaved: (amount: number) => void;
 }) {
@@ -304,9 +344,13 @@ function PaymentForm({ token, account, me, nextOpen, onCancel, onSaved }: {
   const [notes, setNotes] = useState('');
   const [team, setTeam] = useState<Staff[]>([]);
   const [collector, setCollector] = useState(me.id);
+  // '' = cobro general (va a la cuota más vieja); si no, el id de la cuota elegida.
+  const [target, setTarget] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const isAdmin = me.role === 'admin';
+  const chosen = openList.find((i) => i.id === target) ?? null;
+  const nextOpen = openList[0] ?? null;
 
   useEffect(() => {
     if (isAdmin) fetchStaffList(token).then(setTeam).catch(() => setTeam([]));
@@ -340,6 +384,7 @@ function PaymentForm({ token, account, me, nextOpen, onCancel, onSaved }: {
         bank: isCheck && bank.trim() ? bank.trim() : undefined,
         checkDueDate: isCheck ? checkDueDate : undefined,
         notes: notes.trim() || undefined,
+        installmentId: chosen ? chosen.id : undefined,
       });
       onSaved(value);
     } catch (e) {
@@ -387,6 +432,15 @@ function PaymentForm({ token, account, me, nextOpen, onCancel, onSaved }: {
             </div>
           </>
         )}
+        {openList.length > 0 && (
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label>¿A qué se aplica?</label>
+            <select className="input-field" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Aplicar el cobro a">
+              <option value="">Cobro general (paga la cuota más vieja sin pagar)</option>
+              {openList.map((i) => <option key={i.id} value={i.id}>{instLabel(i)}</option>)}
+            </select>
+          </div>
+        )}
         <div style={{ gridColumn: '1 / -1' }}>
           <label>Nota (opcional)</label>
           <input className="input-field" value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -394,15 +448,80 @@ function PaymentForm({ token, account, me, nextOpen, onCancel, onSaved }: {
       </div>
       <div style={{ color: '#bbb', fontSize: 14, marginTop: 10 }}>
         Debe hoy: <b style={{ color: '#fff' }}>{fmt(Math.max(account.balance, 0))}</b>
-        {nextOpen && (
-          <> · Se aplica primero a la cuota {nextOpen.number}/{nextOpen.total}{nextOpen.dueDate ? ` (vence ${fmtDay(nextOpen.dueDate)})` : ''}, que debe {fmt(nextOpen.amount - nextOpen.paid)}. Lo que sobre pasa a la siguiente cuota.</>
-        )}
+        {chosen ? (
+          <> · Se aplica a la cuota {chosen.number}/{chosen.total}{chosen.dueDate ? ` (vence ${fmtDay(chosen.dueDate)})` : ''}, que debe {fmt(chosen.amount - chosen.paid)}. Si paga más, lo que sobra pasa a la cuota más vieja sin pagar.</>
+        ) : nextOpen ? (
+          <> · Cobro general: se aplica primero a la cuota {nextOpen.number}/{nextOpen.total}{nextOpen.dueDate ? ` (vence ${fmtDay(nextOpen.dueDate)})` : ''}, que debe {fmt(nextOpen.amount - nextOpen.paid)}. Lo que sobre pasa a la siguiente cuota.</>
+        ) : null}
       </div>
       {extra > 0.5 && <div style={{ color: '#4ade80', fontSize: 14, marginTop: 4 }}>Paga {fmt(extra)} más de lo que debe: queda a favor del cliente para la próxima compra.</div>}
       {error && <div style={{ color: '#f87171', fontSize: 14, marginTop: 8 }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         <button className="btn-primary" style={{ padding: '10px 18px', fontSize: 15 }} disabled={saving} onClick={() => void save()}>
           <Save size={16} /> {saving ? 'Guardando…' : 'Guardar cobro'}
+        </button>
+        <button className="btn-secondary" style={{ padding: '10px 18px' }} onClick={onCancel}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Correr los vencimientos sin pagar ──────────────────────────────────────────
+
+function RescheduleForm({ token, account, openList, onCancel, onSaved }: {
+  token: string;
+  account: ClientAccount;
+  openList: OpenInstallment[];
+  onCancel: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const first = openList[0];
+  const firstDue = first?.dueDate ?? arToday();
+  const [date, setDate] = useState(addDays(arToday() > firstDue ? arToday() : firstDue, 7));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${firstDue}T00:00:00Z`)) / 86400000);
+  const weeks = Math.round((days / 7) * 10) / 10;
+
+  async function save() {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError('Elegí la fecha.');
+    setSaving(true);
+    setError('');
+    try {
+      const r = await rescheduleClient(token, account.id, date);
+      onSaved(`Listo: ${r.moved} cuota${r.moved !== 1 ? 's' : ''} sin pagar corrida${r.moved !== 1 ? 's' : ''}; la próxima vence el ${fmtDay(date)}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudieron correr las cuotas.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!first) return null;
+  return (
+    <div className="card" style={{ border: '2px solid #a78bfa', marginBottom: 14 }}>
+      <div style={{ color: '#fff', fontWeight: 800, fontSize: 17, marginBottom: 4 }}>Correr los vencimientos de {account.name}</div>
+      <div style={{ color: '#bbb', fontSize: 14, marginBottom: 10 }}>
+        Tiene {openList.length} cuota{openList.length !== 1 ? 's' : ''} sin pagar. La próxima es la {first.number}/{first.total}, que vence el <b style={{ color: '#fff' }}>{fmtDay(firstDue)}</b>.
+        Elegí cuándo empieza a pagar: esa cuota pasa a esa fecha y las demás sin pagar se corren lo mismo. Las pagadas no se tocan.
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <div>
+          <label>Empieza a pagar el</label>
+          <input className="input-field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Nueva fecha de la próxima cuota" />
+        </div>
+        {[{ l: '+1 semana', d: 7 }, { l: '+2 semanas', d: 14 }, { l: '+1 mes', d: 30 }].map((q) => (
+          <button key={q.l} className="btn-secondary" style={{ padding: '8px 12px' }} onClick={() => setDate(addDays(firstDue, q.d))}>{q.l}</button>
+        ))}
+        <button className="btn-secondary" style={{ padding: '8px 12px' }} onClick={() => setDate(addDays(arToday(), 7))}>Desde la semana que viene</button>
+      </div>
+      <div style={{ color: days === 0 ? '#888' : '#c4b5fd', fontSize: 14, marginTop: 10 }}>
+        {days === 0 ? 'Es la misma fecha: no cambia nada.' : `Las ${openList.length} cuotas sin pagar se corren ${Math.abs(days)} días (${Math.abs(weeks)} semana${Math.abs(weeks) === 1 ? '' : 's'}) ${days > 0 ? 'para adelante' : 'para atrás'}.`}
+      </div>
+      {error && <div style={{ color: '#f87171', fontSize: 14, marginTop: 8 }}>{error}</div>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button className="btn-primary" style={{ padding: '10px 18px' }} disabled={saving || days === 0} onClick={() => void save()}>
+          <CalendarClock size={16} /> {saving ? 'Guardando…' : 'Correr cuotas'}
         </button>
         <button className="btn-secondary" style={{ padding: '10px 18px' }} onClick={onCancel}>Cancelar</button>
       </div>
@@ -484,11 +603,13 @@ function ClientDataForm({ token, account, onCancel, onSaved }: {
 interface Row { code: string; description: string; quantity: string; unitPrice: string }
 interface InstRow { amount: string; dueDate: string }
 
-function SaleEditor({ token, account, me, sale, onCancel, onSaved }: {
+function SaleEditor({ token, account, me, sale, onlyInstallments = false, onCancel, onSaved }: {
   token: string;
   account: ClientAccount;
   me: Props['me'];
   sale: ClientStatementEntry | null;
+  /** Solo las cuotas (cobrador, o "Editar cuotas"): no se tocan productos, fecha ni total. */
+  onlyInstallments?: boolean;
   onCancel: () => void;
   onSaved: (message: string) => void;
 }) {
@@ -501,20 +622,22 @@ function SaleEditor({ token, account, me, sale, onCancel, onSaved }: {
   const [inst, setInst] = useState<InstRow[]>((sale?.installments ?? []).map((i) => ({ amount: String(i.amount), dueDate: i.dueDate ?? '' })));
   const [genCount, setGenCount] = useState(String(Math.max(2, (sale?.installments ?? []).length || 4)));
   const [genFreq, setGenFreq] = useState<'semanal' | 'quincenal' | 'mensual'>('semanal');
-  const [genFirst, setGenFirst] = useState(addDays(arToday(), 7));
+  const [genFirst, setGenFirst] = useState(sale?.installments?.[0]?.dueDate ?? addDays(arToday(), 7));
   const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetchCatalog(token).then(setCatalog).catch(() => setCatalog([]));
-  }, [token]);
+    if (!onlyInstallments) fetchCatalog(token).then(setCatalog).catch(() => setCatalog([]));
+  }, [token, onlyInstallments]);
   const index = useMemo(() => buildSearchIndex(catalog), [catalog]);
   const suggestions = useMemo(() => (query.trim().length >= 2 ? searchProducts(catalog, index, query, { limit: 8 }) : []), [catalog, index, query]);
 
   const lines = rows.map((r) => ({ ...r, q: parseInt(r.quantity, 10), p: parseMoney(r.unitPrice) }));
-  const total = rows.length
+  const total = onlyInstallments && sale
+    ? sale.amount
+    : rows.length
     ? Math.round(lines.reduce((s, l) => s + (Number.isFinite(l.q) && Number.isFinite(l.p) ? l.q * l.p : 0), 0) * 100) / 100
     : Math.round((parseMoney(amount) || 0) * 100) / 100;
   const instTotal = Math.round(inst.reduce((s, i) => s + (parseMoney(i.amount) || 0), 0) * 100) / 100;
@@ -545,7 +668,26 @@ function SaleEditor({ token, account, me, sale, onCancel, onSaved }: {
     setInst((prev) => prev.map((r, k) => (k === prev.length - 1 ? { ...r, amount: String(Math.round(((parseMoney(r.amount) || 0) + diff) * 100) / 100) } : r)));
   }
 
+  async function saveInstallments() {
+    if (!sale) return;
+    for (const i of inst) {
+      if (!(parseMoney(i.amount) > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(i.dueDate)) return setError('Cada cuota necesita un monto y una fecha.');
+    }
+    if (inst.length && Math.abs(diff) > 1) return setError(`Las cuotas suman ${fmt(instTotal)} y la venta ${fmt(total)}. Ajustalas para que den lo mismo (podés usar "Ajustar la última cuota").`);
+    setSaving(true);
+    setError('');
+    try {
+      await updateInstallments(token, sale.id, inst.map((i) => ({ amount: Math.round(parseMoney(i.amount) * 100) / 100, dueDate: i.dueDate })));
+      onSaved(inst.length ? `Cuotas guardadas: ${inst.length}, la primera vence el ${fmtDay(inst[0].dueDate)}.` : 'La venta quedó sin cuotas.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudieron guardar las cuotas.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function save() {
+    if (onlyInstallments) return saveInstallments();
     for (const l of lines) {
       if (!l.description.trim()) return setError('Hay un producto sin descripción.');
       if (!Number.isInteger(l.q) || l.q <= 0) return setError(`Revisá la cantidad de "${l.description}".`);
@@ -603,7 +745,18 @@ function SaleEditor({ token, account, me, sale, onCancel, onSaved }: {
   }
 
   return (
-    <Overlay title={sale ? 'Editar venta' : `Cargar venta o deuda a ${account.name}`} onClose={onCancel}>
+    <Overlay title={onlyInstallments ? `Cuotas de ${account.name}` : sale ? 'Editar venta' : `Cargar venta o deuda a ${account.name}`} onClose={onCancel}>
+      {onlyInstallments && sale ? (
+        <div style={{ background: '#111', borderRadius: 10, padding: '10px 12px', marginBottom: 6 }}>
+          <div style={{ color: '#fff', fontWeight: 700 }}>{sale.description || 'Venta'} · {fmtDay(dayOf(sale.createdAt))}</div>
+          {sale.items && sale.items.length > 0 && <div style={{ color: '#aaa', fontSize: 13, marginTop: 2 }}>{sale.items.map((it) => `${it.quantity} × ${it.description}`).join(' · ')}</div>}
+          <div style={{ color: '#FE4806', fontWeight: 800, fontSize: 18, marginTop: 4 }}>Total de la venta: {fmt(total)}</div>
+          <div style={{ color: '#9ca3af', fontSize: 13, marginTop: 4 }}>
+            Cambiá la cantidad de cuotas, los montos o las fechas. Lo que ya pagó el cliente se vuelve a aplicar solo a las cuotas nuevas, de la más vieja a la más nueva.
+          </div>
+        </div>
+      ) : (
+      <>
       <div style={{ color: '#fbbf24', fontSize: 13, marginBottom: 12 }}>Lo que cambies acá corrige la cuenta corriente y no toca el stock.</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
         <div>
@@ -650,6 +803,8 @@ function SaleEditor({ token, account, me, sale, onCancel, onSaved }: {
         </div>
       )}
       <div style={{ textAlign: 'right', color: '#FE4806', fontWeight: 800, fontSize: 20, marginTop: 10 }}>Total: {fmt(total)}</div>
+      </>
+      )}
 
       <div style={{ color: '#fff', fontWeight: 700, fontSize: 15, margin: '14px 0 8px' }}>Cuotas</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -699,7 +854,7 @@ function SaleEditor({ token, account, me, sale, onCancel, onSaved }: {
           <Save size={16} /> {saving ? 'Guardando…' : 'Guardar'}
         </button>
         <button className="btn-secondary" style={{ padding: '10px 18px' }} onClick={onCancel}>Cancelar</button>
-        {sale && <button className="btn-danger" style={{ padding: '10px 18px', marginLeft: 'auto' }} disabled={saving} onClick={() => void remove()}><Trash2 size={15} /> Eliminar venta</button>}
+        {sale && !onlyInstallments && <button className="btn-danger" style={{ padding: '10px 18px', marginLeft: 'auto' }} disabled={saving} onClick={() => void remove()}><Trash2 size={15} /> Eliminar venta</button>}
       </div>
     </Overlay>
   );
