@@ -35,7 +35,7 @@ export default function AppSidebar({
   onNavigate,
   userLabel,
   onLogout,
-  footer = 'v1.2.4 · El Maná Distribuidora © 2026',
+  footer = 'v1.2.5 · El Maná Distribuidora © 2026',
 }: Props) {
   const [open, setOpen] = useState(false);
   const activeGroup = sections.findIndex((s) => s.links.some((l) => l.id === activeId));

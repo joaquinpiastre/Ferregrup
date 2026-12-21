@@ -34,6 +34,7 @@ function saleLabel(s: ClientStatementEntry): string {
   if (items.length > 1) return items.map((it) => `${it.quantity > 1 ? `${it.quantity} × ` : ''}${it.description}`).join(' + ');
   return 'Venta';
 }
+const noCodes = (s: string) => s.replace(/\s*\(c[oó]d\.?[^)]*\)/gi, '').replace(/\s{2,}/g, ' ').trim();
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 export function accountSummaryHtml(account: ClientAccount, statement: ClientStatement, today: string): string {
@@ -52,7 +53,7 @@ export function accountSummaryHtml(account: ClientAccount, statement: ClientStat
     for (const i of inst) {
       const remaining = Number(i.amount) - Number(i.paid);
       if (remaining > 0.5 && i.dueDate) {
-        open.push({ label: saleLabel(s), number: i.number, total: s.installmentsTotal ?? inst.length, due: i.dueDate, amount: Number(i.amount), remaining });
+        open.push({ label: noCodes(saleLabel(s)), number: i.number, total: s.installmentsTotal ?? inst.length, due: i.dueDate, amount: Number(i.amount), remaining });
       }
     }
   }
@@ -97,6 +98,10 @@ export function accountSummaryHtml(account: ClientAccount, statement: ClientStat
   const upcomingTotal = upcomingRows.reduce((t, r) => t + r.amount, 0);
 
   const lastPay = [...statement.payments].sort((a, b) => b.createdAt - a.createdAt)[0];
+  const lastDay = lastPay ? dayOfTs(lastPay.createdAt) : '';
+  const lastDayPays = statement.payments.filter((p) => dayOfTs(p.createdAt) === lastDay);
+  const lastDayTotal = lastDayPays.reduce((t, p) => t + Number(p.amount), 0);
+  const lastDayMethods = [...new Set(lastDayPays.map((p) => (p.method ? METHOD_LABEL[p.method] ?? p.method : '')).filter(Boolean))].join(' y ');
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
   const firstWeek = thisWeek[0];
@@ -110,35 +115,35 @@ export function accountSummaryHtml(account: ClientAccount, statement: ClientStat
 <title>Resumen de cuenta — ${esc(account.name)}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 12.5px; background: #fff; padding: 34px 40px 28px; width: 794px; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 12.5px; background: #fff; padding: 26px 36px 20px; width: 794px; }
   .top { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 14px; border-bottom: 3px solid #F07B1A; }
-  .top img { width: 220px; display: block; }
+  .top img { width: 200px; display: block; }
   .top .dist { color: #F07B1A; font-weight: 800; font-size: 11px; letter-spacing: .42em; margin: 6px 0 0 34px; }
   .top .ttl { text-align: right; }
   .top .ttl h1 { font-size: 26px; font-weight: 900; letter-spacing: .01em; }
   .top .ttl div { color: #555; margin-top: 6px; font-size: 13px; }
-  h2 { color: #F07B1A; font-size: 15px; font-weight: 800; margin: 22px 0 10px; text-transform: uppercase; }
-  .client { display: grid; grid-template-columns: 1.4fr 1fr; gap: 7px 30px; }
+  h2 { color: #F07B1A; font-size: 14px; font-weight: 800; margin: 16px 0 7px; text-transform: uppercase; }
+  .client { display: grid; grid-template-columns: 1.4fr 1fr; gap: 5px 30px; }
   .kv { display: flex; gap: 12px; font-size: 13px; }
   .kv b { min-width: 74px; }
-  .cards { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #ccc; margin-top: 18px; }
-  .card { padding: 11px 14px; border-right: 1px solid #ccc; }
+  .cards { display: grid; grid-template-columns: 1.15fr 1fr 1fr; border: 1px solid #ccc; margin-top: 14px; }
+  .card { padding: 9px 13px; border-right: 1px solid #ccc; }
   .card:last-child { border-right: none; }
   .card .l { color: #555; font-size: 12.5px; }
-  .card .v { font-size: 26px; font-weight: 900; margin: 8px 0 6px; }
-  .card .s { color: #555; font-size: 11px; }
+  .card .v { font-size: 24px; font-weight: 900; margin: 6px 0 5px; }
+  .card .s { color: #555; font-size: 10.5px; white-space: nowrap; }
   .red { color: #D92D20; }
   .orange { color: #F07B1A; }
   table { width: 100%; border-collapse: separate; border-spacing: 0; }
-  th { background: #111; color: #fff; font-size: 11px; font-weight: 800; text-transform: uppercase; padding: 7px 9px; text-align: left; }
-  td { padding: 7px 9px; font-size: 12.5px; vertical-align: top; }
+  th { background: #111; color: #fff; font-size: 10.5px; font-weight: 800; text-transform: uppercase; padding: 6px 9px; text-align: left; }
+  td { padding: 5px 9px; font-size: 12px; vertical-align: top; }
   tr:nth-child(even) td { background: #f4f4f4; }
   .num { text-align: right; white-space: nowrap; }
   .c { text-align: center; white-space: nowrap; }
   tr.tot td { background: #fff !important; border-bottom: 1.5px solid #111; border-top: 1.5px solid #111; font-weight: 800; }
   .empty { color: #666; font-style: italic; padding: 8px 0; }
-  .foot { color: #555; font-size: 11.5px; margin-top: 18px; }
-  .bottom { margin-top: 22px; border-top: 3px solid #F07B1A; padding-top: 8px; text-align: center; font-weight: 800; font-size: 11.5px; color: #444; }
+  .foot { color: #555; font-size: 11px; margin-top: 12px; }
+  .bottom { margin-top: 14px; border-top: 3px solid #F07B1A; padding-top: 8px; text-align: center; font-weight: 800; font-size: 11.5px; color: #444; }
 </style>
 </head>
 <body>
@@ -187,7 +192,7 @@ export function accountSummaryHtml(account: ClientAccount, statement: ClientStat
   </table>` : '<div class="empty">No tiene compras con saldo pendiente.</div>'}
 
   <div class="foot">
-    ${lastPay ? `Último pago registrado: ${fmtDay(dayOfTs(lastPay.createdAt))} por ${money(Number(lastPay.amount))}${lastPay.method ? ` (${METHOD_LABEL[lastPay.method] ?? lastPay.method})` : ''}.` : 'Todavía no tiene pagos registrados.'}
+    ${lastPay ? `Último pago registrado: ${fmtDay(lastDay)} por ${money(lastDayTotal)}${lastDayMethods ? ` (${lastDayMethods})` : ''}.` : 'Todavía no tiene pagos registrados.'}
     Los pagos se aplican primero a la cuota más vieja sin pagar.
     ${balance < -0.5 ? ` El cliente tiene ${money(-balance)} a favor.` : ''}
   </div>
