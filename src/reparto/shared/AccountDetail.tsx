@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { X, Banknote, ShoppingCart, UserRound, Trash2, Phone, IdCard, MapPin, Pencil, Plus, Wallet, Save, CalendarClock, ListOrdered } from 'lucide-react';
+import { X, Banknote, ShoppingCart, UserRound, Trash2, Phone, IdCard, MapPin, Pencil, Plus, Wallet, Save, CalendarClock, ListOrdered, FileDown } from 'lucide-react';
 import {
   createManualSale, createPayment, deletePayment, deleteSale, fetchCatalog, fetchClientStatement, fetchStaffList,
   rescheduleClient, updateClient, updateInstallments, updatePayment, updateSale,
@@ -71,6 +71,21 @@ function Overlay({ title, onClose, children }: { title: string; onClose: () => v
 
 export default function AccountDetail({ token, account, me, onClose, onChanged }: Props) {
   const [statement, setStatement] = useState<ClientStatement | null>(null);
+  const [downloading, setDownloading] = useState(false);
+
+  // Resumen de cuenta en PDF (mismo formato para todos: datos, atrasado, próximos vencimientos y compras).
+  async function downloadSummary() {
+    if (!statement) return;
+    setDownloading(true);
+    try {
+      const { downloadAccountSummary } = await import('../printAccountSummary');
+      await downloadAccountSummary(account, statement);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'No se pudo armar el resumen.');
+    } finally {
+      setDownloading(false);
+    }
+  }
   const [mode, setMode] = useState<null | 'cobro' | 'datos' | 'correr'>(null);
   const [editSale, setEditSale] = useState<{ sale: ClientStatementEntry | null; onlyInstallments: boolean } | null>(null);
   const [editPayment, setEditPayment] = useState<ClientStatementEntry | null>(null);
@@ -167,6 +182,9 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
               <CalendarClock size={16} /> Correr vencimientos
             </button>
           )}
+          <button className="btn-secondary" style={{ padding: '10px 16px', fontSize: 15 }} disabled={!statement || downloading} onClick={() => void downloadSummary()}>
+            <FileDown size={16} /> {downloading ? 'Armando el PDF…' : 'Descargar resumen'}
+          </button>
           {isAdmin && (
             <button className="btn-secondary" style={{ padding: '10px 16px', fontSize: 15 }} onClick={() => { setNotice(''); setEditSale({ sale: null, onlyInstallments: false }); }}>
               <Plus size={16} /> Cargar venta o deuda (sin stock)
