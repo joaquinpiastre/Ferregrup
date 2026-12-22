@@ -5,6 +5,7 @@ import {
   rescheduleClient, updateClient, updateInstallments, updatePayment, updateSale,
 } from '../api';
 import InstallmentsList from './InstallmentsList';
+import { saleDetail } from './saleDetail';
 import MissingAddressBanner from './MissingAddressBanner';
 import { arToday } from './dateFormat';
 import { buildSearchIndex, searchProducts } from './catalogSearch';
@@ -260,11 +261,11 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
                   {entry.kind === 'venta' ? <ShoppingCart size={18} color="#f87171" /> : <Banknote size={18} color="#4ade80" />}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ color: '#fff', fontSize: 15, fontWeight: 600 }}>
-                      {entry.kind === 'venta' ? (entry.description || 'Venta cargada') : `Cobro${entry.method ? ` (${METHODS.find((m) => m.id === entry.method)?.label.toLowerCase() ?? entry.method})` : ''}`}
+                      {entry.kind === 'venta' ? (saleDetail(entry) || 'Venta sin detalle de productos') : `Cobro${entry.method ? ` (${METHODS.find((m) => m.id === entry.method)?.label.toLowerCase() ?? entry.method})` : ''}`}
                     </div>
-                    {entry.items && entry.items.length > 0 && (
+                    {entry.items && entry.items.length > 0 && (entry.description?.trim() || entry.items.length > 1 || entry.items[0].quantity > 1) && (
                       <div style={{ color: '#bbb', fontSize: 14, marginTop: 3 }}>
-                        {entry.items.map((it) => `${it.quantity} × ${it.description}`).join(' · ')}
+                        {entry.items.map((it) => `${it.quantity} × ${it.description} (${fmt(it.unitPrice)} c/u)`).join(' · ')}
                       </div>
                     )}
                     {entry.kind === 'pago' && entry.notes && <div style={{ color: '#9ca3af', fontSize: 13, marginTop: 2 }}>{entry.notes}</div>}
@@ -287,7 +288,7 @@ export default function AccountDetail({ token, account, me, onClose, onChanged }
                 </div>
                 {entry.kind === 'venta' && entry.installments && entry.installments.length > 0 && (
                   <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #222' }}>
-                    <InstallmentsList installments={entry.installments} total={entry.installmentsTotal ?? entry.installments.length} />
+                    <InstallmentsList installments={entry.installments} total={entry.installmentsTotal ?? entry.installments.length} detail={saleDetail(entry, { withoutCodes: true }) || undefined} />
                   </div>
                 )}
                 {entry.kind === 'venta' && (canEditInstallments || isAdmin) && (

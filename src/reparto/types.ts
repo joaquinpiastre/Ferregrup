@@ -368,6 +368,8 @@ export interface OverdueInstallment {
   paid: number;
   remaining: number;
   courierName: string;
+  /** De qué fue la venta (descripción o productos). */
+  saleDetail?: string | null;
 }
 
 export interface OverdueClient {

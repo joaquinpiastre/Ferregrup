@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { subscribeOverdue } from '../api';
 import type { OverdueReport } from '../types';
+import { stripCodes } from '../shared/saleDetail';
 
 interface Props {
   token: string;
@@ -64,7 +65,10 @@ export default function AtrasadosPanel({ token }: Props) {
                     {c.installments.map((i) => (
                       <div key={i.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
                         <span style={{ color: '#ccc', minWidth: 60 }}>{i.number}/{i.total}</span>
-                        <span style={{ color: '#666', flex: 1 }}>venció {fmtDueDate(i.dueDate)} · {weeksLabel(i.weeksLate)}</span>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          {i.saleDetail && <span style={{ display: 'block', color: '#e5e5e5' }}>{stripCodes(i.saleDetail)}</span>}
+                          <span style={{ color: '#666' }}>venció {fmtDueDate(i.dueDate)} · {weeksLabel(i.weeksLate)}</span>
+                        </span>
                         {i.paid > 0 && <span style={{ color: '#666', fontSize: 12 }}>pagó {fmt(i.paid)} de {fmt(i.amount)}</span>}
                         <strong style={{ color: '#f87171' }}>debe {fmt(i.remaining)}</strong>
                       </div>

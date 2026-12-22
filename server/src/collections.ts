@@ -109,7 +109,15 @@ export async function loadInstallmentsWindow(from: string, to: string, courierId
 export interface OpenInstallmentRow extends Omit<InstallmentRow, 'payments'> {
   /** Total cobrado de esta cuota hasta ahora. */
   paid: number;
+  /** De qué fue la venta: su descripción o, si no tiene, los productos. */
+  saleDetail?: string | null;
 }
+
+/** De qué fue una venta (alias `s`): la descripción o, si no tiene, la lista de productos. */
+export const SALE_DETAIL_SQL = `coalesce(nullif(trim(s.description), ''), (
+  select string_agg(case when i.quantity > 1 then i.quantity || ' × ' || i.description else i.description end, ' + ' order by i.description)
+  from sale_items i where i.sale_id = s.id
+))`;
 
 /** Cuotas que vencieron antes de `dueBefore` y todavía no están cobradas del todo. */
 /**
@@ -122,7 +130,7 @@ export async function loadOverdueInstallments(dueBefore: string, sellerId?: stri
   if (sellerId) params.push(sellerId);
   const col = byCollector ? 'collector_id' : 'seller_id';
   const { rows } = await pool.query(
-    `select ${INSTALLMENT_COLUMNS}, coalesce(p.paid, 0) as paid
+    `select ${INSTALLMENT_COLUMNS}, coalesce(p.paid, 0) as paid, ${SALE_DETAIL_SQL} as "saleDetail"
      from sale_installments si
      join sales s on s.id = si.sale_id
      left join (

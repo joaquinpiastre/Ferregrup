@@ -27,7 +27,7 @@ async function computeOverdue(courierId: string | undefined, byCollector = false
     courierNames: Set<string>;
     installments: {
       id: string; saleId: string; number: number; total: number; dueDate: string; weeksLate: number;
-      amount: number; paid: number; remaining: number; courierName: string;
+      amount: number; paid: number; remaining: number; courierName: string; saleDetail: string | null;
     }[];
   }>();
 
@@ -51,6 +51,7 @@ async function computeOverdue(courierId: string | undefined, byCollector = false
       paid: round2(paid),
       remaining,
       courierName: inst.courierName,
+      saleDetail: inst.saleDetail ?? null,
     });
     clients.set(key, entry);
   }

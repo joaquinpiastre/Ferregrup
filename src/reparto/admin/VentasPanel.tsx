@@ -5,6 +5,7 @@ import { createSale, deleteSale, fetchCatalog, fetchPromos, fetchStaffList, fetc
 import { downloadSaleDocPdf, printSaleDoc } from '../printSaleDoc';
 import ProductItemPicker from '../shared/ProductItemPicker';
 import InstallmentsList from '../shared/InstallmentsList';
+import { saleDetail } from '../shared/saleDetail';
 import MissingAddressBanner from '../shared/MissingAddressBanner';
 import type { CatalogProduct, FieldClient, PaymentMethod, Promo, Sale, Staff, StreetOrderItem } from '../types';
 
@@ -466,6 +467,9 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
                 </button>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{s.clientName}</div>
+                  {saleDetail({ items: s.items }) && (
+                    <div style={{ color: '#ddd', fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{saleDetail({ items: s.items }, { withoutCodes: true })}</div>
+                  )}
                   <div style={{ color: '#888', fontSize: 12 }}>
                     {s.deliveryStatus === 'a_entregar' ? <span className="badge badge-yellow" style={{ marginRight: 6 }}>A entregar</span> : null}
                     {s.courierName} · {s.items.length} ítem{s.items.length !== 1 ? 's' : ''}
@@ -497,7 +501,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
                       </div>
                     ))}
                   </div>
-                  {s.installments.length > 0 && <InstallmentsList installments={s.installments} total={s.installmentsTotal ?? s.installments.length} />}
+                  {s.installments.length > 0 && <InstallmentsList installments={s.installments} total={s.installmentsTotal ?? s.installments.length} detail={saleDetail(s, { withoutCodes: true }) || undefined} />}
                 </div>
               )}
             </div>

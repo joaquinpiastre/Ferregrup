@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Printer, Download } from 'lucide-react';
 import { createPayment, fetchClientBalance, fetchClientStatement, fetchStaffList, subscribeClients } from '../api';
 import MissingAddressBanner from '../shared/MissingAddressBanner';
+import { saleDetail } from '../shared/saleDetail';
 import { downloadPaymentsReceiptPdf, printPaymentsReceipt, type ReceiptLine } from '../printReceipt';
 import type { FieldClient, PaymentMethod, Session, Staff } from '../types';
 
@@ -90,7 +91,7 @@ export default function CobrosForm({ session }: Props) {
               amount: inst.amount,
               paid: inst.paid,
               dueDate: inst.dueDate,
-              saleDescription: s.description,
+              saleDescription: saleDetail(s, { withoutCodes: true }) || undefined,
             }))
         );
         pending.sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''));
@@ -324,8 +325,8 @@ export default function CobrosForm({ session }: Props) {
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 400, cursor: 'pointer', flex: 1, margin: 0 }}>
                     <input type="checkbox" checked={checked} onChange={() => toggleInstallment(inst)} />
                     <span style={{ flex: 1 }}>
+                      {inst.saleDescription && <span style={{ display: 'block', color: '#fff', fontWeight: 600 }}>{inst.saleDescription}</span>}
                       Cuota {inst.number}/{inst.total}{inst.dueDate ? ` — vence ${fmtDueDate(inst.dueDate)}` : ''}
-                      {inst.saleDescription ? ` — ${inst.saleDescription}` : ''}
                       {inst.paid > 0 ? ' (pago parcial)' : ''}
                       <span style={{ display: 'block', color: '#FE4806', fontWeight: 700, fontSize: 12 }}>debe {fmt(remainingOf(inst))}</span>
                     </span>

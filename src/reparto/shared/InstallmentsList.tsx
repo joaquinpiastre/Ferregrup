@@ -4,6 +4,8 @@ import type { SaleInstallment } from '../types';
 interface Props {
   installments: SaleInstallment[];
   total: number;
+  /** De qué fue la venta, para mostrar junto al plan de pago. */
+  detail?: string;
 }
 
 const fmt = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n);
@@ -20,13 +22,14 @@ function installmentStatus(inst: SaleInstallment): { label: string; color: strin
   return { label: 'Pendiente', color: '#888' };
 }
 
-export default function InstallmentsList({ installments, total }: Props) {
+export default function InstallmentsList({ installments, total, detail }: Props) {
   if (installments.length === 0) return null;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <div style={{ fontSize: 11, color: '#666', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
         Plan de pago ({installments.length} cuotas)
       </div>
+      {detail && <div style={{ fontSize: 13, color: '#e5e5e5', fontWeight: 600, marginBottom: 2 }}>{detail}</div>}
       {installments.map((inst) => {
         const status = installmentStatus(inst);
         const remaining = Math.max(0, inst.amount - inst.paid);
