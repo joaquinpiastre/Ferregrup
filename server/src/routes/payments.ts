@@ -8,20 +8,20 @@ import { canUseClient } from './clients.js';
 
 export const paymentsRouter = Router();
 
+// Cada cobro trae, además de quién lo cargó (courier), de quién es el cliente (su vendedor asignado).
+const PAYMENT_LIST_COLUMNS = `p.id, p.client_id as "clientId", p.client_name as "clientName", p.courier_id as "courierId",
+  p.courier_name as "courierName", p.amount, p.method, p.check_number as "checkNumber", p.bank, p.notes,
+  to_char(p.check_due_date, 'YYYY-MM-DD') as "checkDueDate", p.sale_id as "saleId",
+  p.installment_id as "installmentId", p.created_at_ms as "createdAt",
+  c.seller_id as "sellerId", st.name as "sellerName"`;
+const PAYMENT_LIST_JOINS = `from payments p left join clients c on c.id = p.client_id left join staff st on st.id = c.seller_id`;
+
 paymentsRouter.get('/payments', requireAuth, async (req, res) => {
   const ownOnly = req.user!.role !== 'admin';
   const { rows } = await pool.query(
     ownOnly
-      ? `select id, client_id as "clientId", client_name as "clientName", courier_id as "courierId",
-           courier_name as "courierName", amount, method, check_number as "checkNumber", bank, notes,
-           to_char(check_due_date, 'YYYY-MM-DD') as "checkDueDate", sale_id as "saleId",
-           installment_id as "installmentId", created_at_ms as "createdAt"
-         from payments where courier_id = $1 order by created_at_ms desc limit 200`
-      : `select id, client_id as "clientId", client_name as "clientName", courier_id as "courierId",
-           courier_name as "courierName", amount, method, check_number as "checkNumber", bank, notes,
-           to_char(check_due_date, 'YYYY-MM-DD') as "checkDueDate", sale_id as "saleId",
-           installment_id as "installmentId", created_at_ms as "createdAt"
-         from payments order by created_at_ms desc limit 300`,
+      ? `select ${PAYMENT_LIST_COLUMNS} ${PAYMENT_LIST_JOINS} where p.courier_id = $1 order by p.created_at_ms desc limit 200`
+      : `select ${PAYMENT_LIST_COLUMNS} ${PAYMENT_LIST_JOINS} order by p.created_at_ms desc limit 3000`,
     ownOnly ? [req.user!.sub] : []
   );
   res.json({ payments: rows.map((r) => ({ ...r, amount: Number(r.amount), createdAt: Number(r.createdAt) })) });

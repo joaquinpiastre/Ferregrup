@@ -156,6 +156,9 @@ export interface Payment {
   notes?: string;
   installmentId?: string;
   createdAt: number;
+  /** Vendedor al que pertenece el cliente (puede no ser quien cobró). */
+  sellerId?: string | null;
+  sellerName?: string | null;
 }
 
 // ─── Camioneta ──────────────────────────────────────────────────────────────
