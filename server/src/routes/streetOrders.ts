@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { pesosAny } from '../money.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
@@ -10,8 +11,8 @@ const itemSchema = z.object({
   code: z.string().optional(),
   description: z.string().min(1),
   quantity: z.number().int().positive(),
-  unitPrice: z.number(),
-  subtotal: z.number(),
+  unitPrice: pesosAny(),
+  subtotal: pesosAny(),
 });
 
 const orderSchema = z.object({
@@ -21,7 +22,7 @@ const orderSchema = z.object({
   courierId: z.string().min(1),
   courierName: z.string().min(1),
   items: z.array(itemSchema).min(1),
-  total: z.number(),
+  total: pesosAny(),
   notes: z.string().optional(),
   nearbyClients: z.array(z.object({ name: z.string(), address: z.string() })).default([]),
   clientName: z.string().optional(),

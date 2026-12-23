@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { pesosPositive } from '../money.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
@@ -64,7 +65,7 @@ const debtSchema = z.object({
   supplierId: z.string().min(1),
   supplierName: z.string().min(1),
   invoiceNumber: z.string().optional(),
-  amount: z.number().positive(),
+  amount: pesosPositive(),
   issueDate: z.string().optional(),
   dueDate: z.string().optional(),
   notes: z.string().optional(),

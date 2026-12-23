@@ -124,7 +124,8 @@ export async function createOrder(input: OrderInput): Promise<OrderResult> {
 // ─── Formatos ───────────────────────────────────────────────────────────────────
 
 const ars = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
-const ars2 = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Sin centavos: las cuotas y el precio sin impuestos también se muestran en pesos enteros.
+const ars2 = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
 export const money = (n: number) => ars.format(n);
 export const money2 = (n: number) => ars2.format(n);
 /** Valor de cada cuota (sin interés): con centavos, como se cobra. */

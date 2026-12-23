@@ -5,6 +5,7 @@ import MissingAddressBanner from '../shared/MissingAddressBanner';
 import { saleDetail } from '../shared/saleDetail';
 import { downloadPaymentsReceiptPdf, printPaymentsReceipt, type ReceiptLine } from '../printReceipt';
 import type { FieldClient, PaymentMethod, Session, Staff } from '../types';
+import { parsePesos, pesosField, pesosInput } from '../pesos';
 
 interface Props {
   session: Session;
@@ -118,20 +119,20 @@ export default function CobrosForm({ session }: Props) {
 
   const remainingOf = (inst: PendingInstallment) => Math.round((inst.amount - inst.paid) * 100) / 100;
   const selectedList = pendingInstallments.filter((i) => i.id in selected);
-  const selectedTotal = selectedList.reduce((sum, i) => sum + (Number((selected[i.id] ?? '').replace(',', '.')) || 0), 0);
+  const selectedTotal = selectedList.reduce((sum, i) => sum + (parsePesos(selected[i.id]) || 0), 0);
   const allSelected = pendingInstallments.length > 0 && selectedList.length === pendingInstallments.length;
 
   function toggleInstallment(inst: PendingInstallment) {
     setSelected((prev) => {
       const next = { ...prev };
       if (inst.id in next) delete next[inst.id];
-      else next[inst.id] = String(remainingOf(inst));
+      else next[inst.id] = pesosField(remainingOf(inst));
       return next;
     });
   }
 
   function toggleAll() {
-    setSelected(allSelected ? {} : Object.fromEntries(pendingInstallments.map((i) => [i.id, String(remainingOf(i))])));
+    setSelected(allSelected ? {} : Object.fromEntries(pendingInstallments.map((i) => [i.id, pesosField(remainingOf(i))])));
   }
 
   // Evita que un doble toque cargue lo mismo dos veces.
@@ -160,7 +161,7 @@ export default function CobrosForm({ session }: Props) {
     const items: { installmentId?: string; amount: number; line: Omit<ReceiptLine, 'payment'> }[] = [];
     if (selectedList.length > 0) {
       for (const inst of selectedList) {
-        const value = Number((selected[inst.id] ?? '').replace(',', '.'));
+        const value = parsePesos(selected[inst.id]);
         if (!Number.isFinite(value) || value <= 0) {
           setError(`Ingresá un monto válido para la cuota ${inst.number}/${inst.total}${inst.saleDescription ? ` (${inst.saleDescription})` : ''}.`);
           return;
@@ -172,7 +173,7 @@ export default function CobrosForm({ session }: Props) {
         });
       }
     } else {
-      const value = Number(amount.replace(',', '.'));
+      const value = parsePesos(amount);
       if (!Number.isFinite(value) || value <= 0) {
         setError('Ingresá un monto válido.');
         return;
@@ -334,10 +335,10 @@ export default function CobrosForm({ session }: Props) {
                   {checked && (
                     <input
                       className="input-field"
-                      inputMode="decimal"
+                      inputMode="numeric"
                       style={{ width: 110, textAlign: 'right' }}
                       value={selected[inst.id]}
-                      onChange={(e) => setSelected((prev) => ({ ...prev, [inst.id]: e.target.value }))}
+                      onChange={(e) => setSelected((prev) => ({ ...prev, [inst.id]: pesosInput(e.target.value) }))}
                       aria-label="Monto a cobrar de esta cuota"
                     />
                   )}
@@ -358,7 +359,7 @@ export default function CobrosForm({ session }: Props) {
         {selectedList.length === 0 ? (
           <>
             <label>{pendingInstallments.length > 0 ? 'Monto (pago general, sin elegir cuotas)' : 'Monto'}</label>
-            <input className="input-field" inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ fontSize: 22, textAlign: 'center' }} />
+            <input className="input-field" inputMode="numeric" placeholder="0" value={amount} onChange={(e) => setAmount(pesosInput(e.target.value))} style={{ fontSize: 22, textAlign: 'center' }} />
           </>
         ) : (
           <div style={{ textAlign: 'center', fontSize: 26, fontWeight: 800, color: '#FE4806' }}>{fmt(selectedTotal)}</div>

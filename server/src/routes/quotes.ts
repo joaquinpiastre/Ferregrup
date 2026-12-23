@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { pesos } from '../money.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
@@ -25,7 +26,7 @@ const itemSchema = z.object({
   code: z.string().optional(),
   description: z.string().min(1),
   quantity: z.number().int().positive(),
-  unitPrice: z.number().nonnegative(),
+  unitPrice: pesos(),
 });
 
 const quoteSchema = z.object({
@@ -43,8 +44,8 @@ quotesRouter.post('/quotes', requireAuth, requireRole('admin', 'vendedor', 'repa
   const q = parsed.data;
   const id = `cot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const createdAt = Date.now();
-  const items = q.items.map((it) => ({ ...it, subtotal: Math.round(it.quantity * it.unitPrice * 100) / 100 }));
-  const total = Math.round(items.reduce((sum, it) => sum + it.subtotal, 0) * 100) / 100;
+  const items = q.items.map((it) => ({ ...it, subtotal: Math.round(it.quantity * it.unitPrice) }));
+  const total = Math.round(items.reduce((sum, it) => sum + it.subtotal, 0));
 
   const client = await pool.connect();
   try {

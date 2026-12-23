@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { pesosPositive } from '../money.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
@@ -32,7 +33,7 @@ const paymentSchema = z.object({
   clientName: z.string().min(1),
   courierId: z.string().min(1),
   courierName: z.string().min(1),
-  amount: z.number().positive(),
+  amount: pesosPositive(),
   method: z.enum(['efectivo', 'transferencia', 'cheque', 'echeq', 'otro']),
   checkNumber: z.string().optional(),
   checkDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -104,7 +105,7 @@ paymentsRouter.post('/payments', requireAuth, requireRole('admin', 'repartidor',
 
 // Correcciones (solo admin): un repartidor cargó mal un monto o una cuota de más.
 const paymentPatchSchema = z.object({
-  amount: z.number().positive().optional(),
+  amount: pesosPositive().optional(),
   method: z.enum(['efectivo', 'transferencia', 'cheque', 'echeq', 'otro']).optional(),
   checkNumber: z.string().nullable().optional(),
   bank: z.string().nullable().optional(),

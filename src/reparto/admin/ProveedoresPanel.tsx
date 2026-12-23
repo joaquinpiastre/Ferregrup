@@ -10,6 +10,7 @@ import {
   paySupplierDebt,
 } from '../api';
 import type { Supplier, SupplierDebt, SupplierPaymentMethod } from '../types';
+import { parsePesos, pesosInput } from '../pesos';
 
 interface Props {
   token: string;
@@ -97,7 +98,7 @@ export default function ProveedoresPanel({ token }: Props) {
 
   async function saveDebt() {
     const supplier = suppliers.find((s) => s.id === debtSupplierId);
-    const value = Number(amount.replace(',', '.'));
+    const value = parsePesos(amount);
     if (!supplier) { setError('Elegí un proveedor.'); return; }
     if (!Number.isFinite(value) || value <= 0) { setError('Ingresá un monto válido.'); return; }
     try {
@@ -226,7 +227,7 @@ export default function ProveedoresPanel({ token }: Props) {
             </div>
             <div>
               <label>Monto</label>
-              <input className="input-field" inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <input className="input-field" inputMode="numeric" placeholder="0" value={amount} onChange={(e) => setAmount(pesosInput(e.target.value))} />
             </div>
             <div>
               <label>Fecha de factura</label>

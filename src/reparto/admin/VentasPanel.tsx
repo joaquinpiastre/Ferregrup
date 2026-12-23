@@ -8,6 +8,7 @@ import InstallmentsList from '../shared/InstallmentsList';
 import { saleDetail } from '../shared/saleDetail';
 import MissingAddressBanner from '../shared/MissingAddressBanner';
 import type { CatalogProduct, FieldClient, PaymentMethod, Promo, Sale, Staff, StreetOrderItem } from '../types';
+import { parsePesos, pesosField, pesosInput } from '../pesos';
 
 const PAY_METHODS: { id: PaymentMethod; label: string }[] = [
   { id: 'efectivo', label: 'Efectivo' },
@@ -105,8 +106,10 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
   const installmentsPreview = useMemo(() => {
     const count = parseInt(installmentsCount, 10);
     if (!useInstallments || !Number.isFinite(count) || count < 2 || total <= 0) return null;
-    const base = Math.floor(total / count * 100) / 100;
-    const last = Math.round((total - base * (count - 1)) * 100) / 100;
+    // Cuotas en pesos enteros: todas iguales y la última se lleva el resto (igual que el servidor).
+    const pesos = Math.round(total);
+    const base = Math.floor(pesos / count);
+    const last = pesos - base * (count - 1);
     return { count, base, last };
   }, [useInstallments, installmentsCount, total]);
 
@@ -178,7 +181,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
     const count = parseInt(installmentsCount, 10);
     if (useInstallments && (!Number.isFinite(count) || count < 2)) { setError('Ingresá una cantidad de cuotas válida (mínimo 2).'); return; }
     const isCheck = payMethod === 'cheque' || payMethod === 'echeq';
-    const paid = payNow && !useInstallments ? Number((payAmount || String(total)).replace(',', '.')) : 0;
+    const paid = payNow && !useInstallments ? (payAmount ? parsePesos(payAmount) : Math.round(total)) : 0;
     if (payNow && !useInstallments) {
       if (!Number.isFinite(paid) || paid <= 0 || paid > total + 0.5) { setError('Revisá el monto cobrado (no puede ser mayor que el total).'); return; }
       if (isCheck && (!payCheck.trim() || !payDue)) { setError(`Completá el número ${payMethod === 'echeq' ? 'del echeq' : 'de cheque'} y la fecha de cobro.`); return; }
@@ -378,7 +381,10 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
               </div>
               {installmentsPreview && (
                 <div style={{ gridColumn: '1 / -1', color: '#888', fontSize: 12 }}>
-                  {installmentsPreview.count - 1} cuotas de {fmt(installmentsPreview.base)} y la última de {fmt(installmentsPreview.last)}, una por {FREQ_UNIT[frequency]} desde el {firstDueDate.split('-').reverse().join('/')}.
+                  {installmentsPreview.base === installmentsPreview.last
+                    ? `${installmentsPreview.count} cuotas de ${fmt(installmentsPreview.base)}`
+                    : `${installmentsPreview.count - 1} cuotas de ${fmt(installmentsPreview.base)} y la última de ${fmt(installmentsPreview.last)}`}, una por {FREQ_UNIT[frequency]} desde el {firstDueDate.split('-').reverse().join('/')}.
+                  {' '}Si algún monto quedó mal, después lo cambiás desde la cuenta corriente del cliente con "Editar cuotas".
                 </div>
               )}
             </div>
@@ -402,7 +408,7 @@ export default function VentasPanel({ token, courier, canDelete = true }: Props)
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
                     <div>
                       <label>Monto cobrado</label>
-                      <input className="input-field" inputMode="decimal" placeholder={String(Math.round(total))} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
+                      <input className="input-field" inputMode="numeric" placeholder={pesosField(total)} value={payAmount} onChange={(e) => setPayAmount(pesosInput(e.target.value))} />
                     </div>
                     {(payMethod === 'cheque' || payMethod === 'echeq') && (
                       <>

@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import { adjustStock, deleteCatalogProduct, fetchCatalog, updateCatalogProduct, upsertCatalogProduct } from '../api';
 import type { CatalogProduct } from '../types';
+import { parsePesos, pesosField, pesosInput } from '../pesos';
 import { buildSearchIndex, searchProducts } from './catalogSearch';
 import { useProductFilters } from './ProductFilters';
 
@@ -67,8 +68,8 @@ export default function CatalogoPanel({ token, canEdit }: Props) {
 
   // Cuenta en vivo del formulario: costo con IVA y ganancia con el precio cargado.
   const formGain = (() => {
-    const cost = Number(form.costPrice.replace(',', '.'));
-    const price = Number(form.unitPrice.replace(',', '.'));
+    const cost = parsePesos(form.costPrice);
+    const price = parsePesos(form.unitPrice);
     const iva = Number(form.ivaRate);
     if (!form.costPrice.trim() || !form.unitPrice.trim() || !Number.isFinite(price) || !Number.isFinite(iva)) return null;
     const g = gain(price, cost, iva);
@@ -76,10 +77,10 @@ export default function CatalogoPanel({ token, canEdit }: Props) {
   })();
 
   async function save() {
-    const price = Number(form.unitPrice.replace(',', '.'));
+    const price = parsePesos(form.unitPrice);
     const stock = parseInt(form.stock, 10);
     const ivaRate = Number(form.ivaRate);
-    const costPrice = form.costPrice.trim() ? Number(form.costPrice.replace(',', '.')) : undefined;
+    const costPrice = form.costPrice.trim() ? parsePesos(form.costPrice) : undefined;
     const supplier = form.supplier.trim();
     if (!form.code.trim() || !form.description.trim() || !Number.isFinite(price) || price < 0) {
       setError('Completá código, descripción y un precio válido.');
@@ -134,9 +135,9 @@ export default function CatalogoPanel({ token, canEdit }: Props) {
     setForm({
       code: p.code,
       description: p.description,
-      unitPrice: String(p.unitPrice),
+      unitPrice: pesosField(p.unitPrice),
       stock: String(p.stock),
-      costPrice: p.costPrice !== undefined ? String(p.costPrice) : '',
+      costPrice: p.costPrice !== undefined && p.costPrice !== null ? pesosField(p.costPrice) : '',
       ivaRate: String(p.ivaRate),
       supplier: p.supplier ?? '',
     });
@@ -177,7 +178,7 @@ export default function CatalogoPanel({ token, canEdit }: Props) {
             </div>
             <div>
               <label>Precio de venta (con IVA)</label>
-              <input className="input-field" inputMode="decimal" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} />
+              <input className="input-field" inputMode="numeric" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: pesosInput(e.target.value) })} />
             </div>
             <div>
               <label>Stock</label>
@@ -185,7 +186,7 @@ export default function CatalogoPanel({ token, canEdit }: Props) {
             </div>
             <div>
               <label>Costo sin IVA (opcional)</label>
-              <input className="input-field" inputMode="decimal" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: e.target.value })} />
+              <input className="input-field" inputMode="numeric" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: pesosInput(e.target.value) })} />
             </div>
             <div>
               <label>IVA</label>

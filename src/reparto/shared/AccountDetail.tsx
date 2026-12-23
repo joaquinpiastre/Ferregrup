@@ -10,6 +10,7 @@ import MissingAddressBanner from './MissingAddressBanner';
 import { arToday } from './dateFormat';
 import { buildSearchIndex, searchProducts } from './catalogSearch';
 import type { CatalogProduct, ClientAccount, ClientStatement, ClientStatementEntry, PaymentMethod, Staff, StaffRole } from '../types';
+import { pesosField, pesosInput } from '../pesos';
 
 // Cuenta corriente de un cliente, a pantalla completa. Se abre desde Cuentas corrientes y desde
 // Clientes. Desde acá mismo se registra un cobro y se corrigen los datos del cliente; el
@@ -427,7 +428,7 @@ function PaymentForm({ token, account, me, openList, onCancel, onSaved }: {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
         <div>
           <label>Monto que pagó</label>
-          <input className="input-field" inputMode="decimal" autoFocus placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Monto del cobro" style={{ fontSize: 18, fontWeight: 700 }} />
+          <input className="input-field" inputMode="numeric" autoFocus placeholder="0" value={amount} onChange={(e) => setAmount(pesosInput(e.target.value))} aria-label="Monto del cobro" style={{ fontSize: 18, fontWeight: 700 }} />
         </div>
         <div>
           <label>Forma de pago</label>
@@ -646,11 +647,11 @@ function SaleEditor({ token, account, me, sale, onlyInstallments = false, paymen
   const [date, setDate] = useState(sale ? dayOf(sale.createdAt) : arToday());
   const [description, setDescription] = useState(sale?.description ?? '');
   const [rows, setRows] = useState<Row[]>(
-    (sale?.items ?? []).map((it) => ({ code: it.code ?? '', description: it.description, quantity: String(it.quantity), unitPrice: String(it.unitPrice) }))
+    (sale?.items ?? []).map((it) => ({ code: it.code ?? '', description: it.description, quantity: String(it.quantity), unitPrice: pesosField(it.unitPrice) }))
   );
-  const [amount, setAmount] = useState(sale && !(sale.items ?? []).length ? String(sale.amount) : '');
+  const [amount, setAmount] = useState(sale && !(sale.items ?? []).length ? pesosField(sale.amount) : '');
   const [inst, setInst] = useState<InstRow[]>((sale?.installments ?? []).map((i) => ({
-    id: i.id, amount: String(i.amount), dueDate: i.dueDate ?? '', paid: Number(i.paid) || 0,
+    id: i.id, amount: pesosField(Number(i.amount) || 0), dueDate: i.dueDate ?? '', paid: Number(i.paid) || 0,
     payments: (i.payments ?? []).map((p) => ({ ...p, amount: Number(p.amount) })),
   })));
   const [genCount, setGenCount] = useState(String(Math.max(2, (sale?.installments ?? []).length || 4)));
@@ -671,36 +672,36 @@ function SaleEditor({ token, account, me, sale, onlyInstallments = false, paymen
   const total = onlyInstallments && sale
     ? sale.amount
     : rows.length
-    ? Math.round(lines.reduce((s, l) => s + (Number.isFinite(l.q) && Number.isFinite(l.p) ? l.q * l.p : 0), 0) * 100) / 100
-    : Math.round((parseMoney(amount) || 0) * 100) / 100;
-  const instTotal = Math.round(inst.reduce((s, i) => s + (parseMoney(i.amount) || 0), 0) * 100) / 100;
-  const diff = Math.round((total - instTotal) * 100) / 100;
+    ? Math.round(lines.reduce((s, l) => s + (Number.isFinite(l.q) && Number.isFinite(l.p) ? l.q * l.p : 0), 0))
+    : Math.round(parseMoney(amount) || 0);
+  const instTotal = Math.round(inst.reduce((s, i) => s + (parseMoney(i.amount) || 0), 0));
+  const diff = Math.round(total - instTotal);
 
   function setRow(i: number, patch: Partial<Row>) {
     setRows((prev) => prev.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   }
 
   function addProduct(p: CatalogProduct) {
-    setRows((prev) => [...prev, { code: p.code, description: p.description, quantity: '1', unitPrice: String(p.unitPrice) }]);
+    setRows((prev) => [...prev, { code: p.code, description: p.description, quantity: '1', unitPrice: pesosField(p.unitPrice) }]);
     setQuery('');
   }
 
   function generate() {
+    // Cuotas en pesos enteros (sin puntos ni comas): todas iguales y la última se lleva el resto.
     const n = Math.min(120, Math.max(1, parseInt(genCount, 10) || 1));
-    const totalCents = Math.round(total * 100);
-    const base = Math.floor(totalCents / n);
-    const rest = totalCents - base * n;
+    const pesos = Math.round(total);
+    const base = Math.floor(pesos / n);
     setInst(Array.from({ length: n }, (_, i) => ({
       paid: 0,
       payments: [],
-      amount: String((base + (i >= n - rest ? 1 : 0)) / 100),
+      amount: pesosField(i === n - 1 ? pesos - base * (n - 1) : base),
       dueDate: genFreq === 'mensual' ? addMonths(genFirst, i) : addDays(genFirst, i * (genFreq === 'quincenal' ? 14 : 7)),
     })));
   }
 
   function fixLast() {
     if (!inst.length) return;
-    setInst((prev) => prev.map((r, k) => (k === prev.length - 1 ? { ...r, amount: String(Math.round(((parseMoney(r.amount) || 0) + diff) * 100) / 100) } : r)));
+    setInst((prev) => prev.map((r, k) => (k === prev.length - 1 ? { ...r, amount: pesosField((parseMoney(r.amount) || 0) + diff) } : r)));
   }
 
   async function saveInstallments() {
@@ -712,7 +713,7 @@ function SaleEditor({ token, account, me, sale, onlyInstallments = false, paymen
     setSaving(true);
     setError('');
     try {
-      await updateInstallments(token, sale.id, inst.map((i) => ({ id: i.id, amount: Math.round(parseMoney(i.amount) * 100) / 100, dueDate: i.dueDate })));
+      await updateInstallments(token, sale.id, inst.map((i) => ({ id: i.id, amount: Math.round(parseMoney(i.amount)), dueDate: i.dueDate })));
       onSaved(inst.length ? `Cuotas guardadas: ${inst.length}, la primera vence el ${fmtDay(inst[0].dueDate)}.` : 'La venta quedó sin cuotas.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudieron guardar las cuotas.');
@@ -738,7 +739,7 @@ function SaleEditor({ token, account, me, sale, onlyInstallments = false, paymen
       date,
       items: lines.map((l) => ({ code: l.code.trim() || null, description: l.description.trim(), quantity: l.q, unitPrice: l.p })),
       amount: rows.length ? undefined : total,
-      installments: inst.map((i) => ({ id: i.id, amount: Math.round(parseMoney(i.amount) * 100) / 100, dueDate: i.dueDate })),
+      installments: inst.map((i) => ({ id: i.id, amount: Math.round(parseMoney(i.amount)), dueDate: i.dueDate })),
     };
     setSaving(true);
     setError('');
@@ -810,7 +811,7 @@ function SaleEditor({ token, account, me, sale, onlyInstallments = false, paymen
           <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(60px, 0.7fr) minmax(90px, 1.2fr) auto', gap: 6, alignItems: 'center' }}>
             <input className="input-field" value={r.description} onChange={(e) => setRow(i, { description: e.target.value })} aria-label={`Producto ${i + 1}`} />
             <input className="input-field" inputMode="numeric" value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} aria-label={`Cantidad ${i + 1}`} />
-            <input className="input-field" inputMode="decimal" value={r.unitPrice} onChange={(e) => setRow(i, { unitPrice: e.target.value })} aria-label={`Precio ${i + 1}`} />
+            <input className="input-field" inputMode="numeric" value={r.unitPrice} onChange={(e) => setRow(i, { unitPrice: pesosInput(e.target.value) })} aria-label={`Precio ${i + 1}`} />
             <button className="btn-danger" style={{ padding: '6px 9px' }} aria-label={`Quitar producto ${i + 1}`} onClick={() => setRows((prev) => prev.filter((_, k) => k !== i))}><Trash2 size={14} /></button>
           </div>
         ))}
@@ -834,7 +835,7 @@ function SaleEditor({ token, account, me, sale, onlyInstallments = false, paymen
       {rows.length === 0 && (
         <div style={{ marginTop: 10, maxWidth: 280 }}>
           <label>Sin productos: monto de la deuda</label>
-          <input className="input-field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Monto de la deuda" />
+          <input className="input-field" inputMode="numeric" value={amount} onChange={(e) => setAmount(pesosInput(e.target.value))} aria-label="Monto de la deuda" />
         </div>
       )}
       <div style={{ textAlign: 'right', color: '#FE4806', fontWeight: 800, fontSize: 20, marginTop: 10 }}>Total: {fmt(total)}</div>
@@ -875,7 +876,7 @@ function SaleEditor({ token, account, me, sale, onlyInstallments = false, paymen
               <div key={r.id ?? `n${i}`} style={{ background: '#151515', border: `1px solid ${st === 'pagada' ? '#166534' : st === 'parcial' ? '#854d0e' : '#262626'}`, borderRadius: 10, padding: 8 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '50px minmax(0, 1fr) minmax(0, 1fr) auto', gap: 6, alignItems: 'center' }}>
                   <span style={{ color: '#ccc', fontSize: 14, fontWeight: 700 }}>{i + 1}/{inst.length}</span>
-                  <input className="input-field" inputMode="decimal" value={r.amount} onChange={(e) => setInst((prev) => prev.map((x, k) => (k === i ? { ...x, amount: e.target.value } : x)))} aria-label={`Monto cuota ${i + 1}`} />
+                  <input className="input-field" inputMode="numeric" placeholder="Monto" value={r.amount} onChange={(e) => setInst((prev) => prev.map((x, k) => (k === i ? { ...x, amount: pesosInput(e.target.value) } : x)))} aria-label={`Monto cuota ${i + 1}`} />
                   <input className="input-field" type="date" value={r.dueDate} onChange={(e) => setInst((prev) => prev.map((x, k) => (k === i ? { ...x, dueDate: e.target.value } : x)))} aria-label={`Vencimiento cuota ${i + 1}`} />
                   <button className="btn-danger" style={{ padding: '7px 11px', fontSize: 13 }} aria-label={`Eliminar cuota ${i + 1}`}
                     onClick={() => {
@@ -946,7 +947,7 @@ function PaymentEditor({ token, payment, onDelete, onCancel, onSaved }: {
   onCancel: () => void;
   onSaved: (message: string) => void;
 }) {
-  const [amount, setAmount] = useState(String(payment.amount));
+  const [amount, setAmount] = useState(pesosField(payment.amount));
   const [method, setMethod] = useState<PaymentMethod>(payment.method ?? 'efectivo');
   const [date, setDate] = useState(dayOf(payment.createdAt));
   const [notes, setNotes] = useState(payment.notes ?? '');
@@ -979,7 +980,7 @@ function PaymentEditor({ token, payment, onDelete, onCancel, onSaved }: {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
         <div>
           <label>Monto</label>
-          <input className="input-field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Monto del cobro a corregir" />
+          <input className="input-field" inputMode="numeric" value={amount} onChange={(e) => setAmount(pesosInput(e.target.value))} aria-label="Monto del cobro a corregir" />
         </div>
         <div>
           <label>Forma de pago</label>

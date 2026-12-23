@@ -32,7 +32,7 @@ export function esc(s: string | undefined): string {
 }
 
 function money(n: number): string {
-  return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 }).format(n);
+  return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(Math.round(n));
 }
 
 export function remitoHtml(d: RemitoData): string {

@@ -3,6 +3,7 @@ import { Plus, Send, Trash2, PackageCheck } from 'lucide-react';
 import { sameStreet } from '../address';
 import { createStreetOrder, fetchCatalog, subscribeClients, updateStreetOrderStatus } from '../api';
 import type { CatalogProduct, FieldClient, Session, StreetOrder, StreetOrderItem } from '../types';
+import { parsePesos, pesosField, pesosInput } from '../pesos';
 import { buildSearchIndex, searchProducts } from '../shared/catalogSearch';
 
 interface Props {
@@ -90,13 +91,13 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
 
   function pickProduct(p: CatalogProduct) {
     setProductQuery(p.description);
-    setUnitPrice(String(p.unitPrice));
+    setUnitPrice(pesosField(p.unitPrice));
     setSelectedCode(p.code);
   }
 
   function addItem() {
     const description = productQuery.trim();
-    const price = Number(unitPrice.replace(',', '.'));
+    const price = parsePesos(unitPrice);
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
     if (!description) {
       setError('Escribí qué producto es.');
@@ -258,7 +259,7 @@ export default function PedidoCalle({ session, orders, onOrderCreated, onOrderCh
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
           <div>
             <label>Precio unitario</label>
-            <input className="input-field" inputMode="decimal" placeholder="0" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />
+            <input className="input-field" inputMode="numeric" placeholder="0" value={unitPrice} onChange={(e) => setUnitPrice(pesosInput(e.target.value))} />
           </div>
           <div>
             <label>Cantidad</label>

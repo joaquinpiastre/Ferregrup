@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { pesos } from '../money.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
@@ -47,9 +48,9 @@ catalogRouter.get('/catalog', requireAuth, async (req, res) => {
 const productSchema = z.object({
   code: z.string().min(1),
   description: z.string().min(1),
-  unitPrice: z.number().nonnegative(),
+  unitPrice: pesos(),
   stock: z.number().int().nonnegative().default(0),
-  costPrice: z.number().nonnegative().optional(),
+  costPrice: pesos().optional(),
   ivaRate: z.number().nonnegative().default(21),
   supplier: z.string().trim().max(80).optional(),
 });
@@ -86,8 +87,8 @@ catalogRouter.post('/catalog', requireAuth, requireRole('admin'), async (req, re
 const productPatchSchema = z
   .object({
     description: z.string().trim().min(1).optional(),
-    unitPrice: z.number().nonnegative().optional(),
-    costPrice: z.number().nonnegative().nullable().optional(),
+    unitPrice: pesos().optional(),
+    costPrice: pesos().nullable().optional(),
     ivaRate: z.number().nonnegative().optional(),
     supplier: z.string().trim().max(80).nullable().optional(),
   })
@@ -145,13 +146,14 @@ const bulkPriceSchema = z.object({
   rounding: z.enum(['none', 'unit', 'ten', 'hundred']).default('none'),
 });
 
-const ROUND_STEP = { none: 0.01, unit: 1, ten: 10, hundred: 100 } as const;
+// Sin centavos: "none" también deja el precio en pesos enteros.
+const ROUND_STEP = { none: 1, unit: 1, ten: 10, hundred: 100 } as const;
 
 export function applyPriceChange(price: number, mode: 'percent' | 'add' | 'set', value: number, rounding: keyof typeof ROUND_STEP): number {
   const raw = mode === 'percent' ? price * (1 + value / 100) : mode === 'add' ? price + value : value;
   const step = ROUND_STEP[rounding];
   const rounded = Math.round(raw / step) * step;
-  return Math.max(0, Math.round(rounded * 100) / 100);
+  return Math.max(0, Math.round(rounded));
 }
 
 catalogRouter.post('/catalog/bulk-price', requireAuth, requireRole('admin'), async (req, res) => {

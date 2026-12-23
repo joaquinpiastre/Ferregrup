@@ -669,3 +669,30 @@ create trigger trg_ledger_installments after insert or update or delete or trunc
 -- Renglones cargados o corregidos a mano desde la cuenta corriente: no movieron stock, así que
 -- si se anula la venta tampoco devuelven nada.
 alter table sale_items add column if not exists no_stock boolean not null default false;
+
+-- ─── Pesos enteros, sin centavos ────────────────────────────────────────────────
+-- El negocio no usa centavos. Estas columnas de plata se guardan sin decimales: cualquier monto
+-- que llegue con centavos queda redondeado al peso. Solo cambia la columna la primera vez (si
+-- todavía tiene 2 decimales); después no hace nada.
+do $$
+declare r record;
+begin
+  for r in
+    select c.table_name, c.column_name
+    from information_schema.columns c
+    where c.table_schema = current_schema()
+      and c.data_type = 'numeric' and c.numeric_scale = 2 and c.numeric_precision = 12
+      and (c.table_name, c.column_name) in (
+        ('catalog_products', 'unit_price'), ('catalog_products', 'cost_price'),
+        ('sales', 'amount'), ('sale_items', 'unit_price'), ('sale_items', 'subtotal'),
+        ('sale_installments', 'amount'), ('payments', 'amount'), ('installment_payments', 'amount'),
+        ('street_orders', 'total'), ('street_order_items', 'unit_price'), ('street_order_items', 'subtotal'),
+        ('quotes', 'total'), ('quote_items', 'unit_price'), ('quote_items', 'subtotal'),
+        ('promos', 'price'), ('web_orders', 'subtotal'), ('web_orders', 'discount'), ('web_orders', 'total'),
+        ('supplier_debts', 'amount'), ('courier_goals', 'target_amount')
+      )
+  loop
+    execute format('alter table %I alter column %I type numeric(12,0)', r.table_name, r.column_name);
+  end loop;
+end
+$$;

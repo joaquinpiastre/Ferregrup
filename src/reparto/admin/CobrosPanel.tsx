@@ -3,6 +3,7 @@ import { Wallet, Banknote, Landmark, FileText, HelpCircle, UserRound, Printer, D
 import { deletePayment, fetchPayments, subscribePayments, updatePayment } from '../api';
 import CobrosForm from '../repartidor/CobrosForm';
 import { downloadPaymentReceiptPdf, printPaymentReceipt } from '../printReceipt';
+import { parsePesos, pesosField, pesosInput } from '../pesos';
 import type { Payment, PaymentMethod, Session } from '../types';
 
 function startOfWeek(d: Date): Date {
@@ -118,7 +119,7 @@ export default function CobrosPanel({ session }: Props) {
 
   function startEdit(p: Payment) {
     setEditing(p);
-    setEditAmount(String(p.amount));
+    setEditAmount(pesosField(p.amount));
     setEditMethod(p.method);
     setEditCheck(p.checkNumber ?? '');
     setEditBank(p.bank ?? '');
@@ -128,7 +129,7 @@ export default function CobrosPanel({ session }: Props) {
 
   async function saveEdit() {
     if (!editing || saving) return;
-    const amount = Number(editAmount.replace(',', '.'));
+    const amount = parsePesos(editAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
       setEditError('Ingresá un monto válido.');
       return;
@@ -286,7 +287,7 @@ export default function CobrosPanel({ session }: Props) {
             </div>
 
             <label>Monto</label>
-            <input className="input-field" inputMode="decimal" value={editAmount} onChange={(e) => setEditAmount(e.target.value)} />
+            <input className="input-field" inputMode="numeric" value={editAmount} onChange={(e) => setEditAmount(pesosInput(e.target.value))} />
 
             <label style={{ marginTop: 14 }}>Método de pago</label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

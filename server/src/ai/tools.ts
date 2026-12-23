@@ -1594,10 +1594,10 @@ async function resolveSale(input: z.infer<typeof saleSchema>, ctx: ToolContext) 
   if (missing.length) throw new ToolError(`No existen productos activos con estos códigos: ${missing.join(', ')}.`);
   const items = input.items.map((i) => {
     const p = byCode.get(i.codigo)!;
-    const unitPrice = i.precioUnitario ?? p.unitPrice;
-    return { code: p.code, description: p.description, quantity: i.cantidad, unitPrice, subtotal: round2(unitPrice * i.cantidad), stock: p.stock, listPrice: p.unitPrice };
+    const unitPrice = Math.round(i.precioUnitario ?? p.unitPrice);
+    return { code: p.code, description: p.description, quantity: i.cantidad, unitPrice, subtotal: Math.round(unitPrice * i.cantidad), stock: p.stock, listPrice: p.unitPrice };
   });
-  const total = round2(items.reduce((s, i) => s + i.subtotal, 0));
+  const total = Math.round(items.reduce((s, i) => s + i.subtotal, 0));
   return { client, courier, items, total };
 }
 

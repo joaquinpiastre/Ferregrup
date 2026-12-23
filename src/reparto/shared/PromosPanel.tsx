@@ -3,6 +3,7 @@ import { Pause, Pencil, Play, Plus, Tag, Trash2, X } from 'lucide-react';
 import { createPromo, deletePromo, fetchCatalog, fetchStaffList, savePromoSettings, subscribePromos, updatePromo } from '../api';
 import { buildSearchIndex, searchProducts } from './catalogSearch';
 import type { CatalogProduct, Promo, PromoInput, Staff } from '../types';
+import { parsePesos, pesosField, pesosInput } from '../pesos';
 
 // Promos: combos de productos con precio especial. El admin las arma para todos o para un vendedor;
 // vendedores y repartidores arman las suyas (con el descuento máximo que fija el admin).
@@ -17,13 +18,6 @@ const money = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS
 const fmt = (n: number) => money.format(n);
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Error de conexión.');
 const fmtDay = (d: string) => d.split('-').reverse().join('/');
-/** Precio escrito a mano: acepta 25000, 25.000, 25000,50 o 25000.50. */
-function parseMoney(raw: string): number {
-  const s = raw.trim().replace(/\s|\$/g, '');
-  if (s.includes(',')) return Number(s.replace(/\./g, '').replace(',', '.'));
-  if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, ''));
-  return Number(s);
-}
 
 type Filter = 'activas' | 'pausadas' | 'todas';
 
@@ -272,7 +266,7 @@ function PromoForm({ token, isAdmin, promo, catalog, staff, maxDiscount, onClose
   const [name, setName] = useState(promo?.name ?? '');
   const [description, setDescription] = useState(promo?.description ?? '');
   const [items, setItems] = useState<{ code: string; quantity: number }[]>(promo?.items.map((i) => ({ code: i.code, quantity: i.quantity })) ?? []);
-  const [price, setPrice] = useState(promo ? String(promo.price) : '');
+  const [price, setPrice] = useState(promo ? pesosField(promo.price) : '');
   const [validUntil, setValidUntil] = useState(promo?.validUntil ?? '');
   const [ownerId, setOwnerId] = useState(promo?.ownerId ?? '');
   const [query, setQuery] = useState('');
@@ -289,7 +283,7 @@ function PromoForm({ token, isAdmin, promo, catalog, staff, maxDiscount, onClose
     const p = byCode.get(i.code);
     return p?.costPrice === undefined ? NaN : s + p.costPrice * (1 + p.ivaRate / 100) * i.quantity;
   }, 0);
-  const priceNum = parseMoney(price);
+  const priceNum = parsePesos(price);
   const discount = normal > 0 && priceNum > 0 ? ((normal - priceNum) / normal) * 100 : 0;
   const minPrice = Math.ceil(normal * (1 - maxDiscount / 100));
 
@@ -395,7 +389,7 @@ function PromoForm({ token, isAdmin, promo, catalog, staff, maxDiscount, onClose
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 12 }}>
         <div>
           <label>Precio de la promo</label>
-          <input className="input-field" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0" />
+          <input className="input-field" inputMode="numeric" value={price} onChange={(e) => setPrice(pesosInput(e.target.value))} placeholder="0" />
           {items.length > 0 && (
             <div style={{ fontSize: 12, marginTop: 6, color: !isAdmin && discount > maxDiscount + 0.01 ? '#f87171' : '#9ca3af' }}>
               {priceNum > 0 ? `Descuento: ${discount.toFixed(1).replace('.', ',')}%` : ''}

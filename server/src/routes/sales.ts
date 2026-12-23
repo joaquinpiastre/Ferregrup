@@ -10,6 +10,7 @@ import { saleItemsJsonAgg as itemsJsonAgg, installmentsJsonAgg } from '../db/sql
 import { loadPromos } from './promos.js';
 import { canUseClient } from './clients.js';
 import { logVanMovement, returnToVan, takeFromVan } from './van.js';
+import { pesos, pesosPositive } from '../money.js';
 
 export const salesRouter = Router();
 
@@ -46,7 +47,7 @@ const itemSchema = z.object({
   code: z.string().optional(),
   description: z.string().min(1),
   quantity: z.number().int().positive(),
-  unitPrice: z.number().nonnegative(),
+  unitPrice: pesos(),
   // Si es una promo, el precio y los productos salen de la promo (no de lo que mande el navegador).
   promoId: z.string().optional(),
 });
@@ -79,7 +80,7 @@ const installmentsSchema = z.object({
 // Cobro en el momento (venta de contado): efectivo, transferencia, cheque o echeq.
 const paymentSchema = z.object({
   method: z.enum(['efectivo', 'transferencia', 'cheque', 'echeq', 'otro']),
-  amount: z.number().positive(),
+  amount: pesosPositive(),
   checkNumber: z.string().trim().max(40).optional(),
   bank: z.string().trim().max(60).optional(),
   checkDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -102,12 +103,12 @@ const saleSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
-// Divide `totalCents` en `count` partes lo más iguales posible (en centavos), sin perder
-// ni un centavo por redondeo: el resto de la división se reparte entre las últimas cuotas.
-function splitCents(totalCents: number, count: number): number[] {
-  const base = Math.floor(totalCents / count);
-  const remainder = totalCents - base * count;
-  return Array.from({ length: count }, (_, i) => base + (i >= count - remainder ? 1 : 0));
+// Divide `total` en `count` cuotas de pesos enteros (sin centavos): todas iguales y la
+// última se lleva lo que sobra de la división. Ej: 10.000 en 3 = 3.333, 3.333 y 3.334.
+function splitWholePesos(total: number, count: number): number[] {
+  const pesos = Math.round(total);
+  const base = Math.floor(pesos / count);
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? pesos - base * (count - 1) : base));
 }
 
 function dueDateFor(firstDueDate: string, frequency: 'semanal' | 'quincenal' | 'mensual', i: number): string {
@@ -154,12 +155,12 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
   }
   const items: SaleLine[] = s.items.map((it) => {
     const p = it.promoId ? promos.get(it.promoId) : undefined;
-    if (!p) return { ...it, promoId: undefined, subtotal: Math.round(it.quantity * it.unitPrice * 100) / 100 };
+    if (!p) return { ...it, promoId: undefined, subtotal: Math.round(it.quantity * it.unitPrice) };
     return {
       description: `Promo ${p.name}`,
       quantity: it.quantity,
       unitPrice: p.price,
-      subtotal: Math.round(it.quantity * p.price * 100) / 100,
+      subtotal: Math.round(it.quantity * p.price),
       promoId: p.id,
       components: p.items.map((c) => ({ code: c.code, description: c.description, quantity: c.quantity })),
     };
@@ -182,7 +183,7 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
       }
     }
   }
-  const total = Math.round(items.reduce((sum, it) => sum + it.subtotal, 0) * 100) / 100;
+  const total = Math.round(items.reduce((sum, it) => sum + it.subtotal, 0));
 
   if (s.payment && s.installments) {
     res.status(400).json({ error: 'Una venta en cuotas no se cobra en el momento: registrá el cobro desde Cobros.' });
@@ -198,9 +199,9 @@ salesRouter.post('/sales', requireAuth, requireRole('admin', 'repartidor', 'vend
   }
 
   const installments = s.installments
-    ? splitCents(Math.round(total * 100), s.installments.count).map((cents, i) => ({
+    ? splitWholePesos(total, s.installments.count).map((amount, i) => ({
         number: i + 1,
-        amount: cents / 100,
+        amount,
         dueDate: dueDateFor(s.installments!.firstDueDate, s.installments!.frequency, i),
       }))
     : null;
@@ -388,14 +389,14 @@ const saleEditSchema = z.object({
     code: z.string().trim().max(60).nullable().optional(),
     description: z.string().trim().min(1).max(300),
     quantity: z.number().int().positive(),
-    unitPrice: z.number().nonnegative(),
+    unitPrice: pesos(),
   })),
   // Solo cuando no hay productos (una deuda cargada como monto).
-  amount: z.number().nonnegative().optional(),
+  amount: pesos().optional(),
   // Vacío = sin cuotas.
   installments: z.array(z.object({
     id: z.string().max(120).optional(),
-    amount: z.number().positive(),
+    amount: pesosPositive(),
     dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   })).max(120),
 });
@@ -408,13 +409,13 @@ salesRouter.patch('/sales/:id', requireAuth, requireRole('admin'), async (req, r
   }
   const e = parsed.data;
   const total = e.items.length
-    ? Math.round(e.items.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0) * 100) / 100
-    : Math.round((e.amount ?? 0) * 100) / 100;
+    ? Math.round(e.items.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0))
+    : Math.round(e.amount ?? 0);
   if (total <= 0) {
     res.status(400).json({ error: 'La venta tiene que tener un total mayor a cero. Si no corresponde, eliminala.' });
     return;
   }
-  const instTotal = Math.round(e.installments.reduce((sum, i) => sum + i.amount, 0) * 100) / 100;
+  const instTotal = Math.round(e.installments.reduce((sum, i) => sum + i.amount, 0));
   if (e.installments.length && Math.abs(instTotal - total) > 1) {
     res.status(400).json({ error: `Las cuotas suman ${instTotal} y la venta ${total}: tienen que dar lo mismo.` });
     return;
@@ -454,7 +455,7 @@ salesRouter.patch('/sales/:id', requireAuth, requireRole('admin'), async (req, r
       await client.query(
         `insert into sale_items (sale_id, code, description, quantity, unit_price, subtotal, position, promo_id, components, from_van, no_stock)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [req.params.id, code, it.description, it.quantity, it.unitPrice, Math.round(it.quantity * it.unitPrice * 100) / 100, i,
+        [req.params.id, code, it.description, it.quantity, it.unitPrice, Math.round(it.quantity * it.unitPrice), i,
           prev?.promo_id ?? null, prev?.components ? JSON.stringify(prev.components) : null, prev ? Number(prev.from_van ?? 0) : 0,
           prev ? !!prev.no_stock : true]
       );
@@ -485,7 +486,7 @@ salesRouter.patch('/sales/:id', requireAuth, requireRole('admin'), async (req, r
 const installmentsEditSchema = z.object({
   installments: z.array(z.object({
     id: z.string().max(120).optional(),
-    amount: z.number().positive(),
+    amount: pesosPositive(),
     dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   })).max(120),
 });
@@ -509,7 +510,7 @@ salesRouter.patch('/sales/:id/installments', requireAuth, requireRole('admin', '
     }
     sale = rows[0];
     const total = Number(sale.amount);
-    const instTotal = Math.round(list.reduce((s, i) => s + i.amount, 0) * 100) / 100;
+    const instTotal = Math.round(list.reduce((s, i) => s + i.amount, 0));
     if (list.length && Math.abs(instTotal - total) > 1) {
       await client.query('rollback');
       res.status(400).json({ error: `Las cuotas suman ${instTotal} y la venta ${total}: tienen que dar lo mismo.` });

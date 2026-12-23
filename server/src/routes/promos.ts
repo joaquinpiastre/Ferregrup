@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { pesosPositive } from '../money.js';
 import { requireAuth, requireRole, type AuthClaims } from '../auth.js';
 import { pool } from '../db/client.js';
 import { logActivity } from '../activityLog.js';
@@ -127,7 +128,7 @@ const itemsSchema = z
 const promoSchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(300).nullable().optional(),
-  price: z.number().positive().max(1_000_000_000),
+  price: pesosPositive(1_000_000_000),
   items: itemsSchema,
   validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   // Solo el admin: null = para todos los vendedores; un id = solo para esa persona.

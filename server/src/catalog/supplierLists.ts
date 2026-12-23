@@ -267,7 +267,8 @@ export interface Skipped {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const ROUND_STEP = { centavos: 0.01, peso: 1, diez: 10, cien: 100 } as const;
-const roundTo = (n: number, step: number) => (step === 0.01 ? round2(n) : Math.floor(n / step + 0.5) * step);
+// Sin centavos: "centavos" también redondea al peso.
+const roundTo = (n: number, step: number) => (step < 1 ? Math.round(n) : Math.floor(n / step + 0.5) * step);
 /** "0,5" y "50" son lo mismo: 50 %. */
 const asPercent = (n: number) => (Math.abs(n) <= 1.5 ? n * 100 : n);
 
@@ -359,7 +360,7 @@ export function planProducts(sheets: Sheet[], input: SupplierListInput): { produ
       products.push({
         code: code.slice(0, 60),
         description: description.slice(0, 300),
-        costPrice: round2(cost),
+        costPrice: Math.round(cost),
         ivaRate: iva,
         unitPrice,
         base,

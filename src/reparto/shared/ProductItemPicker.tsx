@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Plus, Trash2, PackageCheck } from 'lucide-react';
 import type { CatalogProduct, StreetOrderItem } from '../types';
+import { parsePesos, pesosField, pesosInput } from '../pesos';
 import { buildSearchIndex, searchProducts } from './catalogSearch';
 
 interface Props {
@@ -47,7 +48,7 @@ export default function ProductItemPicker({ catalog, items, onItemsChange, van }
 
   function pickProduct(p: CatalogProduct) {
     setProductQuery(p.description);
-    setUnitPrice(String(p.unitPrice));
+    setUnitPrice(pesosField(p.unitPrice));
     setSelectedCode(p.code);
   }
 
@@ -56,7 +57,7 @@ export default function ProductItemPicker({ catalog, items, onItemsChange, van }
     const typedProduct = !selectedCode ? catalogByLowerCode.get(productQuery.trim().toLowerCase()) : undefined;
     const code = selectedCode ?? typedProduct?.code;
     const description = typedProduct ? typedProduct.description : productQuery.trim();
-    const price = Number((unitPrice || (typedProduct ? String(typedProduct.unitPrice) : '')).replace(',', '.'));
+    const price = (unitPrice ? parsePesos(unitPrice) : typedProduct ? Math.round(typedProduct.unitPrice) : NaN);
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
     if (!description) {
       setError('Escribí qué producto es.');
@@ -137,7 +138,7 @@ export default function ProductItemPicker({ catalog, items, onItemsChange, van }
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
           <div>
             <label>Precio unitario</label>
-            <input className="input-field" inputMode="decimal" placeholder="0" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />
+            <input className="input-field" inputMode="numeric" placeholder="0" value={unitPrice} onChange={(e) => setUnitPrice(pesosInput(e.target.value))} />
           </div>
           <div>
             <label>Cantidad</label>
